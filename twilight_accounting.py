@@ -1,5 +1,5 @@
 """
-Twilight Accounting Software — Starter v1
+Twilight Frames Accounting — Starter v1
 Python 3 + Tkinter + SQLite; no GST, no inventory.
 Run: python twilight_accounting.py
 """
@@ -14,6 +14,9 @@ import json
 import base64
 import os
 import shutil
+import urllib.request
+import threading
+import webbrowser
 
 # Store writable database data outside the application/executable folder.
 # This keeps records persistent across restarts and safe when the app is
@@ -21,6 +24,9 @@ import shutil
 APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "TwilightAccounting"
 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = APP_DATA_DIR / "twilight_accounting.db"
+APP_VERSION = "1.0.0"
+GITHUB_RELEASE_API = "https://api.github.com/repos/avshek256-prog/Twilight-Accounting-Software/releases/latest"
+GITHUB_RELEASES_URL = "https://github.com/avshek256-prog/Twilight-Accounting-Software/releases"
 
 # One-time migration: copy an older database next to the .py/.exe into AppData.
 LEGACY_DB_PATH = Path(__file__).resolve().with_name("twilight_accounting.db")
@@ -102,7 +108,7 @@ class App(tk.Tk):
         super().__init__()
         self.title("Twilight Frames Accounting")
         self.geometry("1240x780")
-        self.minsize(1020,680)
+        self.minsize(800,520)
         self.configure(bg=BG)
         self.style = ttk.Style(self)
         try: self.style.theme_use("clam")
@@ -161,12 +167,23 @@ class App(tk.Tk):
         self.sidebar=tk.Frame(shell,bg="#09090B",width=235)
         self.sidebar.pack(side="left",fill="y")
         self.sidebar.pack_propagate(False)
-        # Replace the old TF badge and clipped brand caption with a clean section label.
-        tk.Label(self.sidebar,text="WORKSPACE",bg="#09090B",fg="#F0F0F2",
-                 font=("Aptos",12,"bold")).pack(anchor="w",padx=20,pady=(24,14))
         self.nav_buttons={}
-        self.workspace=tk.Frame(shell,bg=BG)
-        self.workspace.pack(side="left",fill="both",expand=True,padx=18,pady=18)
+        tk.Label(self.sidebar,text="WORKSPACE",bg="#09090B",fg="#B8B8C0",font=("Aptos",9,"bold")).pack(anchor="w",padx=14,pady=(15,9))
+        # Responsive workspace without page-level scrolling. Individual data
+        # tables get their own scrollbars; action buttons remain in the viewport.
+        workspace_outer=tk.Frame(shell,bg=BG)
+        workspace_outer.pack(side="left",fill="both",expand=True,padx=8,pady=8)
+        self.workspace=tk.Frame(workspace_outer,bg=BG)
+        self.workspace.pack(fill="both",expand=True)
+        def _responsive_shell(event=None):
+            width=shell.winfo_width()
+            sidebar_width = 165 if width < 900 else (195 if width < 1150 else 230)
+            nav_font_size = 10 if width < 900 else (11 if width < 1150 else 12)
+            self.sidebar.configure(width=sidebar_width)
+            for nav_button in getattr(self, "nav_buttons", {}).values():
+                nav_button.configure(font=("Aptos", nav_font_size, "bold"))
+            workspace_outer.pack_configure(padx=4 if width < 1050 else 10,pady=5)
+        shell.bind("<Configure>",_responsive_shell,add="+")
         self.pages={}
         self.build_dashboard()
         self.build_entry_tab("Sales Entry","sales")
@@ -187,9 +204,9 @@ class App(tk.Tk):
         f=tk.Frame(self.workspace,bg=BG)
         self.pages[title]=f
         b=tk.Button(self.sidebar,text="   "+title,anchor="w",command=lambda t=title:self.show_page(t),
-                    bg="#09090B",fg="#FFFFFF",activebackground="#F05A45",activeforeground="white",
-                    font=("Aptos",11,"bold"),relief="flat",bd=0,padx=12,pady=13,cursor="hand2")
-        b.pack(fill="x",padx=10,pady=3)
+                    bg="#FFFFFF",fg="#202124",activebackground="#F05A45",activeforeground="white",
+                    font=("Aptos",11,"bold"),relief="flat",bd=0,padx=8,pady=9,cursor="hand2")
+        b.pack(fill="x",padx=7,pady=2)
         def on_enter(_event, t=title, btn=b):
             # Match the Dark theme's red/orange accent in BOTH themes.
             # Keep the currently selected page accented even while hovered.
@@ -197,8 +214,8 @@ class App(tk.Tk):
         def on_leave(_event, t=title, btn=b):
             dark = getattr(self, "theme_mode", "Dark") == "Dark"
             selected = (self.current_page == t)
-            btn.configure(bg=("#F05A45" if selected else ("#FFFFFF" if dark else "#09090B")),
-                         fg=("#111111" if dark and not selected else "#FFFFFF"))
+            btn.configure(bg=("#F05A45" if selected else "#FFFFFF"),
+                         fg=("#FFFFFF" if selected else "#202124"))
         b.bind("<Enter>",on_enter)
         b.bind("<Leave>",on_leave)
         self.nav_buttons[title]=b
@@ -216,8 +233,8 @@ class App(tk.Tk):
         for name,button in self.nav_buttons.items():
             dark = getattr(self, "theme_mode", "Dark") == "Dark"
             selected = (name == title)
-            button.configure(bg="#F05A45" if selected else ("#FFFFFF" if dark else "#09090B"),
-                            fg="#FFFFFF" if selected else ("#111111" if dark else "#FFFFFF"),
+            button.configure(bg="#F05A45" if selected else "#FFFFFF",
+                            fg="#FFFFFF" if selected else "#202124",
                             activebackground="#F05A45", activeforeground="#FFFFFF")
 
     def build_about(self):
@@ -248,23 +265,81 @@ class App(tk.Tk):
         f=self.page("Settings")
         tk.Label(f,text="SETTINGS",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=24,pady=(20,6))
         tk.Label(f,text="Appearance and database maintenance",bg=BG,fg="#B5B5BE",font=("Aptos",11)).pack(anchor="w",padx=26,pady=(0,18))
-        appearance=tk.LabelFrame(f,text="  APPEARANCE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
-        appearance.pack(fill="x",padx=24,pady=10)
+
+        # Responsive two-column grid: two cards on each row, avoiding long vertical overflow.
+        grid=tk.Frame(f,bg=BG)
+        grid.pack(fill="both",expand=True,padx=20,pady=(0,12))
+        grid.grid_columnconfigure(0,weight=1,uniform="settings")
+        grid.grid_columnconfigure(1,weight=1,uniform="settings")
+
+        appearance=tk.LabelFrame(grid,text="  APPEARANCE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
+        appearance.grid(row=0,column=0,sticky="nsew",padx=6,pady=6)
+        tk.Label(appearance,text="Choose application theme",bg=PANEL,fg="#F4F4F6",font=("Aptos",12)).pack(anchor="w",padx=16,pady=(12,8))
         self.theme_choice=tk.StringVar(value="Dark")
-        tk.Label(appearance,text="Choose application theme",bg=PANEL,fg="#F4F4F6",font=("Aptos",12)).pack(anchor="w",padx=18,pady=(12,8))
-        row=tk.Frame(appearance,bg=PANEL); row.pack(anchor="w",padx=18,pady=(0,14))
+        row=tk.Frame(appearance,bg=PANEL); row.pack(anchor="w",padx=16,pady=(0,14))
         tk.Radiobutton(row,text="Dark Mode",variable=self.theme_choice,value="Dark",command=lambda:self.apply_theme("Dark"),bg=PANEL,fg="#F4F4F6",selectcolor="#34343A",activebackground=PANEL,activeforeground="#F4F4F6",font=("Aptos",11)).pack(side="left",padx=(0,18))
         tk.Radiobutton(row,text="Light Mode",variable=self.theme_choice,value="Light",command=lambda:self.apply_theme("Light"),bg=PANEL,fg="#F4F4F6",selectcolor="#34343A",activebackground=PANEL,activeforeground="#F4F4F6",font=("Aptos",11)).pack(side="left")
-        reset=tk.LabelFrame(f,text="  DATABASE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
-        reset.pack(fill="x",padx=24,pady=14)
-        tk.Label(reset,text="Clear all accounting transactions and start from zero. Customer, Supplier, Item and category masters will be retained.",wraplength=850,justify="left",bg=PANEL,fg="#D0D0D5",font=("Aptos",10)).pack(anchor="w",padx=18,pady=(14,8))
-        tk.Button(reset,text="RESET DATABASE (TRANSACTIONS)",command=self.reset_transaction_database,bg="#D84343",fg="white",activebackground="#B52D2D",relief="flat",font=("Aptos",11,"bold"),padx=16,pady=10).pack(anchor="w",padx=18,pady=(0,16))
-        backup=tk.LabelFrame(f,text="  BACKUP & RESTORE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
-        backup.pack(fill="x",padx=24,pady=10)
-        tk.Label(backup,text="Save a portable full database backup, or restore it on this/another installation.",wraplength=850,justify="left",bg=PANEL,fg="#D0D0D5",font=("Aptos",10)).pack(anchor="w",padx=18,pady=(14,8))
-        brow=tk.Frame(backup,bg=PANEL); brow.pack(anchor="w",padx=18,pady=(0,16))
-        tk.Button(brow,text="SAVE BACKUP FILE",command=self.save_database_backup,bg="#2878D0",fg="white",relief="flat",font=("Aptos",11,"bold"),padx=16,pady=10).pack(side="left",padx=(0,12))
-        tk.Button(brow,text="RESTORE BACKUP FILE",command=self.restore_database_backup,bg="#168A62",fg="white",relief="flat",font=("Aptos",11,"bold"),padx=16,pady=10).pack(side="left")
+
+        updates=tk.LabelFrame(grid,text="  SOFTWARE UPDATES  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
+        updates.grid(row=0,column=1,sticky="nsew",padx=6,pady=6)
+        tk.Label(updates,text=f"Installed Version: v{APP_VERSION}",bg=PANEL,fg="#D0D0D5",font=("Aptos",10,"bold")).pack(anchor="w",padx=16,pady=(12,6))
+        self.update_status=tk.Label(updates,text="Check GitHub for the latest release.",bg=PANEL,fg="#B5B5BE",font=("Aptos",10),wraplength=360,justify="left")
+        self.update_status.pack(anchor="w",padx=16,pady=(0,8))
+        tk.Button(updates,text="CHECK FOR UPDATES",command=self.check_for_updates,bg="#F05A45",fg="white",activebackground="#D94B38",relief="flat",font=("Aptos",11,"bold"),padx=14,pady=9).pack(anchor="w",padx=16,pady=(0,14))
+
+        reset=tk.LabelFrame(grid,text="  DATABASE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
+        reset.grid(row=1,column=0,sticky="nsew",padx=6,pady=6)
+        tk.Label(reset,text="Clear all accounting transactions and start from zero. Customer, Supplier, Item and category masters will be retained.",wraplength=380,justify="left",bg=PANEL,fg="#D0D0D5",font=("Aptos",10)).pack(anchor="w",padx=16,pady=(12,8))
+        tk.Button(reset,text="RESET DATABASE (TRANSACTIONS)",command=self.reset_transaction_database,bg="#D84343",fg="white",activebackground="#B52D2D",relief="flat",font=("Aptos",10,"bold"),padx=12,pady=9).pack(anchor="w",padx=16,pady=(0,14))
+
+        backup=tk.LabelFrame(grid,text="  BACKUP & RESTORE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
+        backup.grid(row=1,column=1,sticky="nsew",padx=6,pady=6)
+        tk.Label(backup,text="Save a portable full database backup, or restore it on this/another installation.",wraplength=380,justify="left",bg=PANEL,fg="#D0D0D5",font=("Aptos",10)).pack(anchor="w",padx=16,pady=(12,8))
+        brow=tk.Frame(backup,bg=PANEL); brow.pack(anchor="w",padx=16,pady=(0,14))
+        tk.Button(brow,text="SAVE BACKUP FILE",command=self.save_database_backup,bg="#2878D0",fg="white",relief="flat",font=("Aptos",10,"bold"),padx=12,pady=9).pack(side="left",padx=(0,10))
+        tk.Button(brow,text="RESTORE BACKUP FILE",command=self.restore_database_backup,bg="#168A62",fg="white",relief="flat",font=("Aptos",10,"bold"),padx=12,pady=9).pack(side="left")
+
+    @staticmethod
+    def _version_tuple(value):
+        value=str(value or "").strip().lower().lstrip("v")
+        parts=[]
+        for token in value.split("."):
+            digits=""
+            for ch in token:
+                if ch.isdigit(): digits += ch
+                else: break
+            parts.append(int(digits or 0))
+        return tuple((parts+[0,0,0,0])[:4])
+
+    def check_for_updates(self):
+        self.update_status.configure(text="Checking GitHub Releases…")
+        def worker():
+            try:
+                request=urllib.request.Request(GITHUB_RELEASE_API,headers={"User-Agent":"Twilight-Accounting-Software","Accept":"application/vnd.github+json"})
+                with urllib.request.urlopen(request,timeout=8) as response:
+                    release=json.loads(response.read().decode("utf-8"))
+                tag=release.get("tag_name","").strip()
+                latest=tag.lstrip("vV")
+                url=release.get("html_url") or GITHUB_RELEASES_URL
+                notes=release.get("body","").strip()
+                if not latest:
+                    raise ValueError("GitHub latest release did not contain a version tag.")
+                current_newer=self._version_tuple(latest) <= self._version_tuple(APP_VERSION)
+                self.after(0,lambda:self._finish_update_check(latest,url,notes,current_newer))
+            except Exception as exc:
+                self.after(0,lambda e=str(exc):self.update_status.configure(text="Update check failed (check your internet connection)."))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def _finish_update_check(self,latest,url,notes,is_current):
+        if is_current:
+            self.update_status.configure(text=f"You're up to date. Latest release: v{latest}")
+            messagebox.showinfo("No Update Available",f"You are using v{APP_VERSION}.\nLatest GitHub release is v{latest}.")
+            return
+        self.update_status.configure(text=f"New version available: v{latest}")
+        prompt=f"A new version of Twilight Accounting Software is available.\n\nCurrent: v{APP_VERSION}\nLatest: v{latest}\n\nOpen GitHub release page?"
+        if notes: prompt += "\n\nRelease notes:\n"+notes[:1200]
+        if messagebox.askyesno("New Version Available",prompt):
+            webbrowser.open(url)
 
     def save_database_backup(self):
         target=filedialog.asksaveasfilename(title="Save Twilight Database Backup",defaultextension=".sqlite",filetypes=[("SQLite backup","*.sqlite *.db *.backup"),("All files","*.*")],initialfile=f"Twilight_Frames_Backup_{date.today().isoformat()}.sqlite")
@@ -345,7 +420,7 @@ class App(tk.Tk):
         f=self.page("Capital & Investment")
         tk.Label(f,text="CAPITAL & INVESTMENT",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=24,pady=(20,8))
         panel=tk.LabelFrame(f,text="  RECORD CAPITAL / RETURN  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold")); panel.pack(fill="x",padx=24,pady=12)
-        vars={}; fields=[("Date",date.today().isoformat()),("Entry Type","Contribution"),("Source Type","Owner Capital"),("Person / Source",""),("Amount (₹)",""),("Payment Mode","Cash"),("Remarks","")]
+        vars={}; fields=[("Date",date.today().strftime("%d/%m/%Y")),("Entry Type","Contribution"),("Source Type","Owner Capital"),("Person / Source",""),("Amount (₹)",""),("Payment Mode","Cash"),("Remarks","")]
         grid=tk.Frame(panel,bg=PANEL); grid.pack(fill="x",padx=12,pady=12)
         for i,(label,default) in enumerate(fields):
             cell=tk.Frame(grid,bg=PANEL); cell.grid(row=i//2,column=i%2,sticky="ew",padx=10,pady=8); tk.Label(cell,text=label,bg=PANEL,fg="white",font=("Aptos",10,"bold")).pack(anchor="w")
@@ -356,7 +431,7 @@ class App(tk.Tk):
             else: tk.Entry(cell,textvariable=v,bg=FIELD,fg="white",insertbackground="white").pack(fill="x",ipady=5)
         grid.columnconfigure((0,1),weight=1)
         def save_capital():
-            try: date.fromisoformat(vars["Date"].get().strip()); amount=float(vars["Amount (₹)"].get())
+            try: capital_date=parse_date_flexible(vars["Date"].get().strip()).isoformat(); amount=float(vars["Amount (₹)"].get())
             except Exception: messagebox.showerror("Invalid entry","Enter a valid date and positive amount."); return
             if amount<=0: messagebox.showerror("Invalid amount","Amount must be greater than zero."); return
             typ=vars["Entry Type"].get(); st=vars["Source Type"].get(); person=vars["Person / Source"].get().strip()
@@ -365,7 +440,7 @@ class App(tk.Tk):
                     net=con.execute("SELECT COALESCE(SUM(CASE WHEN entry_type='Return' THEN -amount ELSE amount END),0) FROM capital_entries WHERE source_type=? AND person_name=?",(st,person)).fetchone()[0]
                 if amount>float(net)+0.00001:
                     messagebox.showerror("Return exceeds balance",f"Available net capital for this source is {money(net)}."); return
-            with db() as con: con.execute("INSERT INTO capital_entries(txn_date,source_type,person_name,amount,payment_mode,remarks,entry_type) VALUES(?,?,?,?,?,?,?)",(vars["Date"].get().strip(),st,person,amount,vars["Payment Mode"].get(),vars["Remarks"].get().strip(),typ))
+            with db() as con: con.execute("INSERT INTO capital_entries(txn_date,source_type,person_name,amount,payment_mode,remarks,entry_type) VALUES(?,?,?,?,?,?,?)",(capital_date,st,person,amount,vars["Payment Mode"].get(),vars["Remarks"].get().strip(),typ))
             vars["Amount (₹)"].set(""); vars["Person / Source"].set(""); vars["Remarks"].set(""); self.refresh_dashboard(); self.refresh_reports_financial_cards(); messagebox.showinfo("Saved",f"{typ} recorded.")
         actions=tk.Frame(f,bg=BG); actions.pack(anchor="w",padx=24,pady=8)
         tk.Button(actions,text="SAVE ENTRY",command=save_capital,bg="#168A62",fg="white",relief="flat",padx=16,pady=10).pack(side="left",padx=(0,10))
@@ -397,14 +472,14 @@ class App(tk.Tk):
                     if label in opts: ttk.Combobox(row,textvariable=v,values=opts[label],state="readonly").pack(side="left",fill="x",expand=True)
                     else: tk.Entry(row,textvariable=v).pack(side="left",fill="x",expand=True)
                 def update():
-                    try: date.fromisoformat(ed["Date"].get()); amt=float(ed["Amount (₹)"].get())
+                    try: capital_date=parse_date_flexible(ed["Date"].get().strip()).isoformat(); amt=float(ed["Amount (₹)"].get())
                     except Exception: messagebox.showerror("Invalid entry","Check date and amount.",parent=dlg); return
                     if amt<=0: messagebox.showerror("Invalid amount","Amount must be positive.",parent=dlg); return
                     typ=ed["Entry Type"].get(); st=ed["Source Type"].get(); person=ed["Person / Source"].get().strip()
                     with db() as con:
                         net=con.execute("SELECT COALESCE(SUM(CASE WHEN entry_type='Return' THEN -amount ELSE amount END),0) FROM capital_entries WHERE source_type=? AND person_name=? AND id<>?",(st,person,rid)).fetchone()[0]
                     if typ=="Return" and amt>float(net)+0.00001: messagebox.showerror("Return exceeds balance",f"Available net is {money(net)}.",parent=dlg); return
-                    with db() as con: con.execute("UPDATE capital_entries SET txn_date=?,entry_type=?,source_type=?,person_name=?,amount=?,payment_mode=?,remarks=? WHERE id=?",(ed["Date"].get(),typ,st,person,amt,ed["Payment Mode"].get(),ed["Remarks"].get(),rid))
+                    with db() as con: con.execute("UPDATE capital_entries SET txn_date=?,entry_type=?,source_type=?,person_name=?,amount=?,payment_mode=?,remarks=? WHERE id=?",(capital_date,typ,st,person,amt,ed["Payment Mode"].get(),ed["Remarks"].get(),rid))
                     dlg.destroy(); reload_rows(); self.refresh_dashboard(); self.refresh_reports_financial_cards()
                 tk.Button(dlg,text="UPDATE ENTRY",command=update,bg="#168A62",fg="white").pack(pady=12)
             def delete_selected():
@@ -473,7 +548,7 @@ class App(tk.Tk):
         self.theme_mode=mode
         if hasattr(self,"theme_choice"): self.theme_choice.set(mode)
         dark=(mode=="Dark")
-        palette={"BG":"#151518" if dark else "#D2B48C","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B" if dark else "#E5E7EB","HEADER":"#09090B" if dark else "#FFFFFF"}
+        palette={"BG":"#151518" if dark else "#D2B48C","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B","HEADER":"#09090B" if dark else "#FFFFFF"}
         self.configure(bg=palette["BG"])
         try:
             self.style.configure("TFrame",background=palette["BG"]); self.style.configure("TLabel",background=palette["BG"],foreground=palette["INK"])
@@ -487,7 +562,7 @@ class App(tk.Tk):
                 cls=widget.winfo_class()
                 oldbg=widget.cget("bg") if "bg" in widget.keys() else None
                 oldfg=widget.cget("fg") if "fg" in widget.keys() else None
-                bgmap={"#151518":palette["BG"],"#F3F4F6":palette["BG"],"#D2B48C":palette["BG"],"#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#E5E7EB","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
+                bgmap={"#151518":palette["BG"],"#F3F4F6":palette["BG"],"#D2B48C":palette["BG"],"#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#FFFFFF","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
                 fgmap={"#FFC857":palette["INK"] if not dark else "#FFC857","#F4F4F6":palette["INK"],"#F0F0F2":palette["INK"],"#ECFDF5":palette["INK"],"#FFFFFF":palette["INK"] if not dark else "#FFFFFF","white":palette["INK"] if not dark else "#FFFFFF","#202124":palette["INK"],"#111827":palette["INK"],"#374151":palette["INK"],"#4B5563":palette["INK"],"#62666D":palette["INK"],"#B5B5BE":"#4B5563" if not dark else "#B5B5BE","#9FA3AE":"#4B5563" if not dark else "#9FA3AE","#D8DEE8":"#374151" if not dark else "#D8DEE8","#D0D0D5":"#374151" if not dark else "#D0D0D5","#62666D":"#4B5563" if not dark else "#B5B5BE"}
                 if oldbg in bgmap: widget.configure(bg=bgmap[oldbg])
                 if oldfg in fgmap: widget.configure(fg=fgmap[oldfg])
@@ -499,6 +574,17 @@ class App(tk.Tk):
                             (self.sidebar, palette["SIDEBAR"], palette["INK"])):
             try: w.configure(bg=bg)
             except Exception: pass
+        # Preserve the original navigation appearance in both themes: dark sidebar, white option tiles, orange active tile.
+        try:
+            for child in self.sidebar.winfo_children():
+                if isinstance(child, tk.Label):
+                    child.configure(bg=palette["SIDEBAR"], fg=palette["INK"])
+                elif isinstance(child, tk.Button):
+                    selected = (child.cget("text").strip() == getattr(self, "current_page", ""))
+                    child.configure(bg=("#F05A45" if selected else "#FFFFFF"),
+                                   fg=("#FFFFFF" if selected else "#202124"),
+                                   activebackground="#F05A45", activeforeground="#FFFFFF")
+        except Exception: pass
         try:
             self.header_logo_image.configure(image=(self._logo_dark if dark else self._logo_light),
                                              bg=palette["HEADER"])
@@ -544,19 +630,14 @@ class App(tk.Tk):
         for name, button in getattr(self, "nav_buttons", {}).items():
             try:
                 selected = (name == getattr(self, "current_page", None))
-                if dark:
-                    tile_bg = "#F05A45" if selected else "#FFFFFF"
-                    tile_fg = "#111111"
-                    hover_bg = "#F05A45"
-                else:
-                    tile_bg = "#F05A45" if selected else "#09090B"
-                    tile_fg = "#FFFFFF"
-                    hover_bg = "#F05A45"
+                tile_bg = "#F05A45" if selected else "#FFFFFF"
+                tile_fg = "#FFFFFF" if selected else "#202124"
+                hover_bg = "#F05A45"
                 button.configure(
                     bg=tile_bg, fg=tile_fg,
-                    activebackground=hover_bg, activeforeground=tile_fg,
-                    highlightthickness=1, highlightbackground=("#FFFFFF" if dark else "#09090B"),
-                    highlightcolor=("#FFFFFF" if dark else "#09090B"),
+                    activebackground=hover_bg, activeforeground="#FFFFFF",
+                    highlightthickness=1, highlightbackground=("#09090B" if dark else "#FFFFFF"),
+                    highlightcolor=("#09090B" if dark else "#FFFFFF"),
                     relief="flat", bd=0,
                 )
             except Exception:
@@ -748,18 +829,18 @@ class App(tk.Tk):
         vars={}
         detail_label="Items" if table=="purchases" else "Notes / Details"
         if table=="purchases":
-            specs=[("Date (YYYY-MM-DD)",date.today().isoformat()),("Supplier","Select a supplier"),
+            specs=[("Date (DD/MM/YYYY)",date.today().strftime("%d/%m/%Y")),("Supplier","Select a supplier"),
                    ("Bill / Invoice No.",""),("Items",""),("Total Amount (₹)",""),
                    ("Paid Amount (₹)","")]
         else:
-            specs=[("Date (YYYY-MM-DD)",date.today().isoformat()),("Customer","Select a customer"),
+            specs=[("Date (DD/MM/YYYY)",date.today().strftime("%d/%m/%Y")),("Customer","Select a customer"),
                    ("Bill / Invoice No.",""),("Amount (₹)",""),("Paid Amount (₹)",""),
                    ("Notes / Details","")]
         for i,(label,default) in enumerate(specs):
             # Sales layout: Date | Customer; Amount | Paid Amount; Invoice | Notes.
             # Purchase layout remains in its existing two-column sequence.
             if table=="sales":
-                sales_positions={"Date (YYYY-MM-DD)":(0,0),"Customer":(0,1),
+                sales_positions={"Date (DD/MM/YYYY)":(0,0),"Customer":(0,1),
                                 "Amount (₹)":(1,0),"Paid Amount (₹)":(1,1),
                                 "Bill / Invoice No.":(2,0),"Notes / Details":(2,1)}
                 row,col=sales_positions[label]
@@ -809,10 +890,10 @@ class App(tk.Tk):
                 ent.pack(fill="x",ipady=7)
             fields.columnconfigure(col,weight=1,uniform="entrycols")
         def save():
-            dt=vars["Date (YYYY-MM-DD)"].get().strip()
+            dt=vars["Date (DD/MM/YYYY)"].get().strip()
             party=vars[party_label].get().strip()
             try:
-                date.fromisoformat(dt)
+                dt=parse_date_flexible(dt).isoformat()
                 amt_text=vars["Total Amount (₹)" if table=="purchases" else "Amount (₹)"].get().strip()
                 paid_text=vars["Paid Amount (₹)"].get().strip()
                 # Treat an empty amount field as zero for installment/advance receipts.
@@ -852,6 +933,8 @@ class App(tk.Tk):
             for label in ("Bill / Invoice No.",("Total Amount (₹)" if table=="purchases" else "Amount (₹)"),detail_label): vars[label].set("")
             vars["Paid Amount (₹)"].set("")
             vars[party_label].set("Select a customer" if table=="sales" else "Select a supplier")
+            # Every freshly cleared Sales/Purchase form starts with today's date.
+            vars["Date (DD/MM/YYYY)"].set(date.today().strftime("%d/%m/%Y"))
             self.refresh_all_views()
         tk.Button(f,text="  SAVE ENTRY  ",command=save,bg=GREEN2,fg="white",
                   activebackground=GREEN3,activeforeground="#052E24",
@@ -881,7 +964,7 @@ class App(tk.Tk):
         tk.Button(category_box,text="✕ Delete Category",command=self.delete_expense_category,bg="#D94B4B",fg="white",
                   activebackground="#B93636",relief="flat",font=("Aptos",10,"bold"),width=16,height=1).pack(side="left",padx=6)
         fields=tk.Frame(f,bg=BG); fields.pack(anchor="nw",padx=22,pady=22)
-        labels=["Date (YYYY-MM-DD)","Category","Amount","Notes"]
+        labels=["Date (DD/MM/YYYY)","Category","Amount","Notes"]
         defaults=[date.today().isoformat(),"","", ""]
         vs=[]
         for i,(lab,default) in enumerate(zip(labels,defaults)):
@@ -990,6 +1073,9 @@ class App(tk.Tk):
         panel.pack(fill="x",padx=22,pady=8)
         vals={}
         for i,(label,width) in enumerate([("Name",30),("Phone",22),("Address",45)]):
+            # Restore the full-width input bars: distribute available panel width
+            # proportionally to the original Name/Phone/Address sizing.
+            panel.grid_columnconfigure(i, weight=width, uniform="party_fields")
             tk.Label(panel,text=label,bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold")).grid(row=0,column=i,padx=12,pady=(15,4),sticky="w")
             vals[label]=tk.StringVar()
             tk.Entry(panel,textvariable=vals[label],width=width,font=("Aptos",11),bg="#101014",fg="#F4F4F6",insertbackground="#F4F4F6",relief="solid",bd=1).grid(row=1,column=i,padx=12,pady=(0,16),sticky="ew")
@@ -1019,9 +1105,22 @@ class App(tk.Tk):
                       activebackground="#43C765",activeforeground="white",font=("Aptos",11,"bold"),
                       relief="flat",width=18,height=2).pack(side="left")
         cols=("Name","Phone","Address")
-        tree=ttk.Treeview(f,columns=cols,show="headings",selectmode="browse")
-        for c in cols: tree.heading(c,text=c); tree.column(c,width=250)
-        tree.pack(fill="both",expand=True,padx=22,pady=12)
+        tablebox=tk.Frame(f,bg=BG)
+        tablebox.pack(fill="x",expand=False,padx=22,pady=8)
+        tree=ttk.Treeview(tablebox,columns=cols,show="headings",selectmode="browse",height=6)
+        ybar=ttk.Scrollbar(tablebox,orient="vertical",command=tree.yview)
+        xbar=ttk.Scrollbar(tablebox,orient="horizontal",command=tree.xview)
+        tree.configure(yscrollcommand=ybar.set,xscrollcommand=xbar.set)
+        # Stretch the records table and distribute its columns across the full
+        # available width beneath the action buttons. Keep the six-row height.
+        party_widths = {"Name": 300, "Phone": 220, "Address": 600}
+        for c in cols:
+            tree.heading(c,text=c)
+            tree.column(c,width=party_widths[c],minwidth=100,stretch=True,anchor="w")
+        tree.grid(row=0,column=0,sticky="nsew")
+        ybar.grid(row=0,column=1,sticky="ns")
+        xbar.grid(row=1,column=0,sticky="ew")
+        tablebox.grid_rowconfigure(0,weight=1); tablebox.grid_columnconfigure(0,weight=1)
         def load_parties():
             tree.delete(*tree.get_children())
             with db() as con:
@@ -1060,7 +1159,7 @@ class App(tk.Tk):
                     messagebox.showerror("Duplicate name","This name already exists.",parent=win); return
                 win.destroy(); load_parties(); self.refresh_all_views()
                 messagebox.showinfo("Updated",f"{title[:-1]} updated successfully.")
-            tk.Button(win,text="SAVE CHANGES",command=save_party,bg="#3678E5",fg="white",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).grid(row=3,column=0,columnspan=2,pady=12)
+            tk.Button(win,text="SAVE CHANGES",command=save_party_edit,bg="#3678E5",fg="white",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).grid(row=3,column=0,columnspan=2,pady=12)
         def delete_party():
             party_id=selected_party()
             if party_id is None: return
@@ -1074,9 +1173,9 @@ class App(tk.Tk):
                 con.execute(f"DELETE FROM {table} WHERE id=?",(party_id,))
             load_parties(); self.refresh_all_views()
             messagebox.showinfo("Deleted",f"{title[:-1]} deleted.")
-        party_actions=tk.Frame(f,bg=BG); party_actions.pack(anchor="w",padx=22,pady=(0,10))
-        tk.Button(party_actions,text="EDIT SELECTED",command=edit_party,bg="#F2C230",fg="#171719",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).pack(side="left",padx=(0,8))
-        tk.Button(party_actions,text="DELETE SELECTED",command=delete_party,bg="#F05A45",fg="white",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).pack(side="left")
+        # Create action buttons only after their callback functions are defined.
+        tk.Button(buttonrow,text="EDIT SELECTED",command=edit_party,bg="#F2C230",fg="#171719",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).pack(side="right",padx=(8,0))
+        tk.Button(buttonrow,text="DELETE SELECTED",command=delete_party,bg="#F05A45",fg="white",relief="flat",font=("Aptos",10,"bold"),width=16,height=2).pack(side="right",padx=(8,0))
         load_parties()
 
     def open_supplier_item_dialog(self):
