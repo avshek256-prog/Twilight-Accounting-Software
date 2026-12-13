@@ -1,4 +1,4 @@
-# Twilight Frames Accounting Software
+# Twilight Accounting Software
 
 A desktop accounting application for **Twilight Frames**, built with Python and Tkinter.
 
