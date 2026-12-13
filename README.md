@@ -1,6 +1,6 @@
 # Twilight Accounting Software
 
-A desktop accounting application for **Day to day home, small business Accounting**, built with Python and Tkinter.
+A desktop accounting application for **Day to day Small business Accounting**, built with Python and Tkinter.
 
 ## Features
 
