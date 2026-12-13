@@ -1,5 +1,5 @@
 """
-Twilight Frames Accounting — Starter v1
+Twilight Accounting Software — Starter v1
 Python 3 + Tkinter + SQLite; no GST, no inventory.
 Run: python twilight_accounting.py
 """
@@ -83,6 +83,17 @@ def init_db():
         if "entry_type" not in cols:
             con.execute("ALTER TABLE capital_entries ADD COLUMN entry_type TEXT NOT NULL DEFAULT 'Contribution'")
 
+def parse_date_flexible(value):
+    """Accept ISO storage dates and user-facing DD/MM/YYYY dates."""
+    value = str(value).strip()
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return date.strptime(value, "%d/%m/%Y") if hasattr(date, "strptime") else __import__("datetime").datetime.strptime(value, "%d/%m/%Y").date()
+
+def report_date_iso(value):
+    return parse_date_flexible(value).isoformat()
+
 def money(v):
     return f"₹{float(v or 0):,.2f}"
 
@@ -140,7 +151,7 @@ class App(tk.Tk):
                                    bg="#09090B", fg="#FFFFFF",
                                    font=("Georgia", 20, "normal"), bd=0)
         self.header_logo.place(relx=0.5, rely=0.5, anchor="center")
-        self.creator_label = tk.Label(self.header, text="Software Created by Abhishek Mishra",
+        self.creator_label = tk.Label(self.header, text="Developed & Copyright © 2026 Abhishek Mishra",
                                      bg="#09090B", fg="#B8B8C0",
                                      font=("Aptos", 9), bd=0)
         self.creator_label.pack(side="right", padx=18, pady=8)
@@ -219,7 +230,7 @@ class App(tk.Tk):
                  font=("Aptos", 11, "bold")).pack(anchor="w", padx=28, pady=(0, 18))
         panel = tk.Frame(f, bg=PANEL, highlightthickness=1, highlightbackground="#F05A45")
         panel.pack(fill="x", padx=24, pady=8)
-        tk.Label(panel, text="Created by Abhishek Mishra", bg=PANEL, fg="#F4F4F6",
+        tk.Label(panel, text="Developed & Copyright © 2026 Abhishek Mishra. All Rights Reserved.", bg=PANEL, fg="#F4F4F6",
                  font=("Aptos", 15, "bold")).pack(anchor="w", padx=20, pady=(18, 10))
         about_text = ("Abhishek Mishra is the creator of Twilight Accounting Software, "
                       "a practical tool shaped by a belief that everyday business accounting "
@@ -421,15 +432,15 @@ class App(tk.Tk):
     def _date_entry_double_click(self,event):
         w=event.widget
         try:
-            if w.winfo_class()=="Entry" and ("-" in w.get() and len(w.get().strip())==10): self.open_date_picker(w)
+            if w.winfo_class()=="Entry" and len(w.get().strip())>=8: self.open_date_picker(w)
         except Exception: pass
 
     def open_date_picker(self, entry):
-        """Small built-in calendar picker for ISO date fields (double-click date entry)."""
+        """Calendar picker; displays and writes dates as DD/MM/YYYY."""
         try:
-            current=date.fromisoformat(entry.get().strip())
+            current=parse_date_flexible(entry.get().strip())
         except Exception:
-            current=date.today()
+            current=date(2025,1,1)
         win=tk.Toplevel(self); win.title("Select date"); win.transient(self); win.grab_set()
         dark=getattr(self,"theme_mode","Dark")=="Dark"
         bg="#222228" if dark else "#FFFFFF"; fg="#F4F4F6" if dark else "#202124"
@@ -438,13 +449,13 @@ class App(tk.Tk):
         body=tk.Frame(win,bg=bg); body.pack(padx=8,pady=(0,8))
         def draw(y,m):
             for w in head.winfo_children()+body.winfo_children(): w.destroy()
-            tk.Button(head,text="‹",command=lambda:draw(y-1 if m==1 else y,m-1 if m==1 else m),bg="#F05A45",fg="white",relief="flat").pack(side="left")
+            tk.Button(head,text="‹",command=lambda ym=((y-1,12) if m==1 else (y,m-1)):draw(*ym),bg="#F05A45",fg="white",relief="flat").pack(side="left")
             tk.Label(head,text=f"{_calendar.month_name[m]} {y}",bg=bg,fg=fg,font=("Aptos",11,"bold")).pack(side="left",padx=12)
-            tk.Button(head,text="›",command=lambda:draw(y+1 if m==12 else y,m+1 if m==12 else m),bg="#F05A45",fg="white",relief="flat").pack(side="left")
+            tk.Button(head,text="›",command=lambda ym=((y+1,1) if m==12 else (y,m+1)):draw(*ym),bg="#F05A45",fg="white",relief="flat").pack(side="left")
             for c,dn in enumerate(("Mo","Tu","We","Th","Fr","Sa","Su")): tk.Label(body,text=dn,width=4,bg=bg,fg=fg).grid(row=0,column=c)
             for r,week in enumerate(_calendar.monthcalendar(y,m),1):
                 for c,d in enumerate(week):
-                    if d: tk.Button(body,text=str(d),width=3,command=lambda day=d: (entry.delete(0,"end"),entry.insert(0,date(y,m,day).isoformat()),win.destroy()),bg="#F05A45" if (y,m,d)==(current.year,current.month,current.day) else bg,fg="white" if (y,m,d)==(current.year,current.month,current.day) else fg,relief="flat").grid(row=r,column=c,padx=1,pady=1)
+                    if d: tk.Button(body,text=str(d),width=3,command=lambda day=d: (entry.delete(0,"end"),entry.insert(0,date(y,m,day).strftime("%d/%m/%Y")),win.destroy()),bg="#F05A45" if (y,m,d)==(current.year,current.month,current.day) else bg,fg="white" if (y,m,d)==(current.year,current.month,current.day) else fg,relief="flat").grid(row=r,column=c,padx=1,pady=1)
         draw(year,month); win.update_idletasks()
         # Position popup immediately below the date field; flip above if screen
         # space is insufficient, and clamp horizontally to the visible screen.
@@ -462,7 +473,7 @@ class App(tk.Tk):
         self.theme_mode=mode
         if hasattr(self,"theme_choice"): self.theme_choice.set(mode)
         dark=(mode=="Dark")
-        palette={"BG":"#151518" if dark else "#F3F4F6","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B" if dark else "#E5E7EB","HEADER":"#09090B" if dark else "#FFFFFF"}
+        palette={"BG":"#151518" if dark else "#D2B48C","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B" if dark else "#E5E7EB","HEADER":"#09090B" if dark else "#FFFFFF"}
         self.configure(bg=palette["BG"])
         try:
             self.style.configure("TFrame",background=palette["BG"]); self.style.configure("TLabel",background=palette["BG"],foreground=palette["INK"])
@@ -476,7 +487,7 @@ class App(tk.Tk):
                 cls=widget.winfo_class()
                 oldbg=widget.cget("bg") if "bg" in widget.keys() else None
                 oldfg=widget.cget("fg") if "fg" in widget.keys() else None
-                bgmap={"#151518":palette["BG"],"#F3F4F6":"#151518" if dark else "#F3F4F6","#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#E5E7EB","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
+                bgmap={"#151518":palette["BG"],"#F3F4F6":palette["BG"],"#D2B48C":palette["BG"],"#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#E5E7EB","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
                 fgmap={"#FFC857":palette["INK"] if not dark else "#FFC857","#F4F4F6":palette["INK"],"#F0F0F2":palette["INK"],"#ECFDF5":palette["INK"],"#FFFFFF":palette["INK"] if not dark else "#FFFFFF","white":palette["INK"] if not dark else "#FFFFFF","#202124":palette["INK"],"#111827":palette["INK"],"#374151":palette["INK"],"#4B5563":palette["INK"],"#62666D":palette["INK"],"#B5B5BE":"#4B5563" if not dark else "#B5B5BE","#9FA3AE":"#4B5563" if not dark else "#9FA3AE","#D8DEE8":"#374151" if not dark else "#D8DEE8","#D0D0D5":"#374151" if not dark else "#D0D0D5","#62666D":"#4B5563" if not dark else "#B5B5BE"}
                 if oldbg in bgmap: widget.configure(bg=bgmap[oldbg])
                 if oldfg in fgmap: widget.configure(fg=fgmap[oldfg])
@@ -650,6 +661,48 @@ class App(tk.Tk):
                     tree.insert("","end",values=(row[0],money(vals[0]),money(vals[1]),money(vals[2])))
                 for key,val in zip(("Total Amount","Paid Amount","Balance"),sums): total_labels[key].config(text=f"{key}: {money(val)}")
             combo.bind("<<ComboboxSelected>>",load_party)
+            # Explicit double-click binding on the visible balance rows.
+            # Use identify_row(event.y), not tree.focus(), which can point to
+            # a stale item when the user double-clicks a Treeview row.
+            tk.Label(filterbar,text="(Double-click a customer/supplier row to view date-wise ledger)",
+                     bg=BG,fg="#B5B5BE",font=("Aptos",9)).pack(side="left",padx=14)
+            def open_party_ledger(event):
+                iid=tree.identify_row(event.y)
+                if not iid:
+                    return
+                values=tree.item(iid,"values")
+                if not values:
+                    return
+                party_name=str(values[0]).strip()
+                if not party_name:
+                    return
+                ledger=tk.Toplevel(self)
+                ledger.title(f"{party_label} Ledger — {party_name}")
+                ledger.configure(bg=BG)
+                ledger.geometry("1050x620")
+                ledger.transient(self)
+                tk.Label(ledger,text=f"{party_label.upper()} LEDGER: {party_name}",bg=BG,
+                         fg=colors[mode],font=("Aptos",17,"bold")).pack(anchor="w",padx=16,pady=12)
+                lcols=("Date","Bill / Invoice","Details","Amount","Paid","Balance")
+                lt=ttk.Treeview(ledger,columns=lcols,show="headings",style="Report.Treeview")
+                for col,width in zip(lcols,(130,160,330,130,130,140)):
+                    lt.heading(col,text=col); lt.column(col,width=width,anchor="w")
+                lt.pack(fill="both",expand=True,padx=14,pady=8)
+                running=0.0
+                with db() as con:
+                    records=con.execute(
+                        f"SELECT txn_date,bill_no,amount,paid FROM {table} WHERE {party_col}=? "
+                        "ORDER BY txn_date, id",(party_name,)).fetchall()
+                for rec in records:
+                    amount=float(rec["amount"] or 0); paid=float(rec["paid"] or 0)
+                    running += amount-paid
+                    detail=("Payment / adjustment" if amount==0 and paid else
+                            ("Sale" if mode=="Debit" else "Purchase"))
+                    lt.insert("","end",values=(rec["txn_date"],rec["bill_no"] or "—",detail,
+                                                money(amount),money(paid),money(running)))
+                tk.Label(ledger,text=f"Total Balance: {money(running)}",bg="#09090B",
+                         fg=colors[mode],font=("Aptos",12,"bold")).pack(fill="x",padx=14,pady=12)
+            tree.bind("<Double-Button-1>",open_party_ledger,add="+")
             refresh_party_list(); load_party()
             return
 
@@ -1131,11 +1184,11 @@ class App(tk.Tk):
         f=self.page("Reports")
         tk.Label(f,text="REPORTS",bg=BG,fg="#FFFFFF",font=("Aptos",22,"bold")).pack(anchor="w",padx=22,pady=(18,8))
         top=tk.Frame(f,bg=BG); top.pack(fill="x",padx=14,pady=12)
-        tk.Label(top,text="From (YYYY-MM-DD)",bg=BG,fg="#F4F4F6",font=("Aptos",11,"bold")).pack(side="left")
-        self.fromv=tk.StringVar(value=date.today().replace(day=1).isoformat())
+        tk.Label(top,text="From (DD/MM/YYYY)",bg=BG,fg="#F4F4F6",font=("Aptos",11,"bold")).pack(side="left")
+        self.fromv=tk.StringVar(value=date.today().replace(day=1).strftime("%d/%m/%Y"))
         tk.Entry(top,textvariable=self.fromv,width=13,bg="#101014",fg="#FFFFFF",insertbackground="#FFFFFF",relief="solid",bd=1,font=("Aptos",11)).pack(side="left",padx=5)
         tk.Label(top,text="To",bg=BG,fg="#F4F4F6",font=("Aptos",11,"bold")).pack(side="left")
-        self.tov=tk.StringVar(value=date.today().isoformat())
+        self.tov=tk.StringVar(value=date.today().strftime("%d/%m/%Y"))
         tk.Entry(top,textvariable=self.tov,width=13,bg="#101014",fg="#FFFFFF",insertbackground="#FFFFFF",relief="solid",bd=1,font=("Aptos",11)).pack(side="left",padx=5)
         tk.Label(top,text="View",bg=BG,fg="#F4F4F6",font=("Aptos",11,"bold")).pack(side="left",padx=(12,3))
         self.viewmode=tk.StringVar(value="Date-wise")
@@ -1178,8 +1231,7 @@ class App(tk.Tk):
         self.refresh_report()
 
     def report_rows(self):
-        start=self.fromv.get().strip(); end=self.tov.get().strip()
-        date.fromisoformat(start); date.fromisoformat(end)
+        start=report_date_iso(self.fromv.get()); end=report_date_iso(self.tov.get())
         if start>end: raise ValueError("From date must not be after To date")
         rows=[]; mode=self.viewmode.get(); kind=self.kind.get()
         with db() as con:
@@ -1237,7 +1289,7 @@ class App(tk.Tk):
             self.tree.insert("", "end",iid=iid,values=display_values)
             self.report_record_map[iid]=(row[7],row[8]) if len(row)>8 else (None,None)
         kind=self.kind.get()
-        start=self.fromv.get().strip(); end=self.tov.get().strip()
+        start=report_date_iso(self.fromv.get()); end=report_date_iso(self.tov.get())
         report_mode=getattr(self,"report_mode",None)
         if report_mode in ("Sales","Purchase"):
             table_name="sales" if report_mode=="Sales" else "purchases"
@@ -1278,9 +1330,10 @@ class App(tk.Tk):
             self.report_balance.config(text=f"Credit Balance (Purchase): {money(purchase_credit)}")
             self.report_expenses.config(text=f"Total Expenses: {money(expense_total)}")
         elif kind=="Expenses":
-            self.report_total.config(text=f"Total Purchase: {money(purchase_total)}")
-            self.report_balance.config(text=f"Total Expenses: {money(expense_total)}")
-            self.report_expenses.config(text=f"Purchase + Expenses: {money(purchase_total+expense_total)}")
+            filtered_expense_total=float(sum(float(r[4] or 0) for r in rows if r[1]=="Expense"))
+            self.report_total.config(text=f"Total Expenses: {money(filtered_expense_total)}")
+            self.report_balance.config(text="")
+            self.report_expenses.config(text="")
         elif kind=="Purchase":
             self.report_total.config(text=f"Total Purchase: {money(purchase_total)}")
             self.report_balance.config(text="")
@@ -1471,7 +1524,7 @@ class App(tk.Tk):
         tk.Button(head,text="← Back to Reports",command=self.back_reports,bg="#7656C9",fg="white",activebackground="#6043AC",relief="flat",font=("Aptos",10,"bold"),padx=12,pady=8).pack(side="left",padx=(0,12))
         tk.Label(head,text=mode.upper()+" REPORT",bg=BG,fg=color,font=("Aptos",21,"bold")).pack(side="left")
         filters=tk.Frame(self.report_detail,bg=BG); filters.pack(fill="x",padx=12,pady=5)
-        self.fromv=tk.StringVar(value="2000-01-01"); self.tov=tk.StringVar(value=date.today().isoformat())
+        self.fromv=tk.StringVar(value=date.today().replace(day=1).strftime("%d/%m/%Y")); self.tov=tk.StringVar(value=date.today().strftime("%d/%m/%Y"))
         for label,var in [("From",self.fromv),("To",self.tov)]:
             tk.Label(filters,text=label,bg=BG,fg="white",font=("Aptos",10,"bold")).pack(side="left",padx=(4,3))
             tk.Entry(filters,textvariable=var,width=12,bg=FIELD,fg="white",insertbackground="white").pack(side="left",padx=4)
