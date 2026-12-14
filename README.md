@@ -19,9 +19,39 @@ Download the latest Windows ZIP package from the project's **GitHub Releases** p
 
 https://github.com/avshek256-prog/Twilight-Accounting-Software/releases
 
+
 ## Screenshots
 
-![Dashboard](screenshots/)
+<p align="center">
+  <a href="screenshots/Screenshot%202026-12-14%20082920.png">
+    <img src="screenshots/Screenshot%202026-12-14%20082920.png" width="24%" alt="Screenshot 1">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20082938.png">
+    <img src="screenshots/Screenshot%202026-12-14%20082938.png" width="24%" alt="Screenshot 2">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20083015.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083015.png" width="24%" alt="Screenshot 3">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20083040.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083040.png" width="24%" alt="Screenshot 4">
+  </a>
+</p>
+
+<p align="center">
+  <a href="screenshots/Screenshot%202026-12-14%20083101.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083101.png" width="24%" alt="Screenshot 5">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20083126.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083126.png" width="24%" alt="Screenshot 6">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20083150.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083150.png" width="24%" alt="Screenshot 7">
+  </a>
+  <a href="screenshots/Screenshot%202026-12-14%20083204.png">
+    <img src="screenshots/Screenshot%202026-12-14%20083204.png" width="24%" alt="Screenshot 8">
+  </a>
+</p>
+
 
 ### Install and run
 
