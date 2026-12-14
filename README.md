@@ -19,6 +19,11 @@ Download the latest Windows ZIP package from the project's **GitHub Releases** p
 
 https://github.com/avshek256-prog/Twilight-Accounting-Software/releases
 
+## Screenshots
+
+### Dashboard
+![Dashboard](screenshots/dashboard.png)
+
 ### Install and run
 
 1. Download the latest ZIP file from **Assets**.
