@@ -21,8 +21,7 @@ https://github.com/avshek256-prog/Twilight-Accounting-Software/releases
 
 ## Screenshots
 
-### Dashboard
-![Dashboard](screenshots/dashboard.png)
+![Dashboard](screenshots/)
 
 ### Install and run
 
