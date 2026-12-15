@@ -1,12 +1,14 @@
+import io
+import base64
 """
-Twilight Frames Accounting — Starter v1
+Twilight Accounting Software — TAV Version 1.1
 Python 3 + Tkinter + SQLite; no GST, no inventory.
 Run: python twilight_accounting.py
 """
 import sqlite3
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-from datetime import date
+from datetime import date, datetime
 import calendar as _calendar
 from pathlib import Path
 import csv
@@ -17,14 +19,15 @@ import shutil
 import urllib.request
 import threading
 import webbrowser
-
+import sys
+import time
 # Store writable database data outside the application/executable folder.
 # This keeps records persistent across restarts and safe when the app is
 # installed in a read-only location or packaged with PyInstaller.
 APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "TwilightAccounting"
 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = APP_DATA_DIR / "twilight_accounting.db"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1"
 GITHUB_RELEASE_API = "https://api.github.com/repos/avshek256-prog/Twilight-Accounting-Software/releases/latest"
 GITHUB_RELEASES_URL = "https://github.com/avshek256-prog/Twilight-Accounting-Software/releases"
 
@@ -103,11 +106,94 @@ def report_date_iso(value):
 def money(v):
     return f"₹{float(v or 0):,.2f}"
 
+def party_balance_text(value, party_type="customer"):
+    """Human-readable party balance; preserve signed numeric ledger internally."""
+    value = float(value or 0)
+    if abs(value) < 0.005:
+        return "Settled"
+    if value < 0:
+        return f"Advance: {money(abs(value))}"
+    return (f"Outstanding: {money(value)}" if party_type == "customer"
+            else f"Payable: {money(value)}")
+
+def resource_path(relative_path):
+    """Resolve bundled resources in normal Python and PyInstaller builds."""
+    base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base_path, relative_path)
+
+
 class App(tk.Tk):
+    def _show_splash(self):
+        """Clean white welcome splash with maroon animated progress bar and icon."""
+        splash = tk.Toplevel(self)
+        splash.overrideredirect(True)
+        splash.configure(bg="white")
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        ww, hh = 640, 270
+        splash.geometry(f"{ww}x{hh}+{(sw-ww)//2}+{(sh-hh)//2}")
+        splash.attributes("-topmost", True)
+
+        canvas = tk.Canvas(splash, width=ww, height=hh, bg="white", highlightthickness=0, bd=0)
+        canvas.pack(fill="both", expand=True)
+        # Simple centered accounting icon: maroon rounded-style tile with white ledger glyph.
+        canvas.create_rectangle(286, 22, 354, 82, fill="#5B1024", outline="")
+        canvas.create_text(320, 52, text="TAS", fill="white", font=("Aptos Display", 25, "bold"))
+        canvas.create_text(ww//2, 111, text="TWILIGHT ACCOUNTING SOFTWARE",
+                          fill="black", font=("Aptos", 20, "bold"))
+        canvas.create_text(ww//2, 150, text="WELCOME",
+                          fill="black", font=("Aptos", 15, "bold"))
+        canvas.create_text(ww//2, 177,
+                          text="Your business, beautifully organized. Let’s get started.",
+                          fill="#000000", font=("Aptos", 11))
+
+        bar_x1, bar_y1, bar_x2, bar_y2 = 145, 218, 495, 231
+        canvas.create_rectangle(bar_x1, bar_y1, bar_x2, bar_y2,
+                               outline="#5B1024", width=1)
+        progress = canvas.create_rectangle(bar_x1+1, bar_y1+1, bar_x1+1,
+                                           bar_y2-1, fill="#5B1024", outline="")
+        splash_duration_ms = 3500  # Match the splash lifetime exactly.
+        started_at = time.monotonic()
+        def animate():
+            try:
+                if not splash.winfo_exists():
+                    return
+                elapsed_ms = (time.monotonic() - started_at) * 1000
+                fraction = min(1.0, elapsed_ms / splash_duration_ms)
+                canvas.coords(progress, bar_x1+1, bar_y1+1,
+                              bar_x1+1+(bar_x2-bar_x1-2)*fraction, bar_y2-1)
+                if fraction < 1.0:
+                    splash.after(30, animate)
+            except tk.TclError:
+                return
+        animate()
+        self.after(splash_duration_ms, lambda: self._finish_splash(splash))
+
+    def _finish_splash(self, splash):
+        try: splash.destroy()
+        except tk.TclError: pass
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
     def __init__(self):
         super().__init__()
         self.title("Twilight Frames Accounting")
-        self.geometry("1240x780")
+        # App/window icon: embedded ICO resource (works in source and PyInstaller bundle).
+        # Place twilight.ico beside the script, or bundle it with PyInstaller --add-data.
+        try:
+            icon_path = resource_path("twilight.ico")
+            if os.path.exists(icon_path):
+                self.iconbitmap(icon_path)
+        except (tk.TclError, OSError):
+            pass
+        self.geometry("1160x720")
+        self.withdraw()
+        self._show_splash()
+        self.update_idletasks()
+        screen_width = self.winfo_screenwidth()
+        window_width = 1160
+        x_position = max(0, (screen_width - window_width) // 2)
+        self.geometry(f"{window_width}x720+{x_position}+0")
         self.minsize(800,520)
         self.configure(bg=BG)
         self.style = ttk.Style(self)
@@ -120,7 +206,7 @@ class App(tk.Tk):
                             arrowcolor="#ECFDF5")
         self.style.map("TCombobox", fieldbackground=[("readonly", FIELD)],
                       foreground=[("readonly", "#ECFDF5")])
-        self.style.configure("Treeview", rowheight=31, font=("Aptos",10),
+        self.style.configure("Treeview", rowheight=34, font=("Aptos",11,"bold"),
                             background="#101014", fieldbackground="#101014", foreground="#F4F4F6")
         self.style.map("Treeview", background=[("selected", "#B92E24")], foreground=[("selected", "#FFFFFF")])
         self.style.configure("Treeview.Heading", background="#2B2B32", foreground="#F4F4F6")
@@ -157,10 +243,17 @@ class App(tk.Tk):
                                    bg="#09090B", fg="#FFFFFF",
                                    font=("Georgia", 20, "normal"), bd=0)
         self.header_logo.place(relx=0.5, rely=0.5, anchor="center")
-        self.creator_label = tk.Label(self.header, text="Developed & Copyright © 2026 Abhishek Mishra",
-                                     bg="#09090B", fg="#B8B8C0",
-                                     font=("Aptos", 9), bd=0)
-        self.creator_label.pack(side="right", padx=18, pady=8)
+        self.datetime_frame = tk.Frame(self.header, bg="#09090B", bd=0)
+        self.datetime_frame.pack(side="right", padx=18, pady=5)
+        self.date_label = tk.Label(self.datetime_frame, text="", bg="#09090B", fg="#B8B8C0",
+                                  font=("Aptos", 17, "bold"), bd=0, justify="right")
+        self.date_label.pack(anchor="e")
+        self.time_label = tk.Label(self.datetime_frame, text="", bg="#09090B", fg="#B8B8C0",
+                                  font=("Aptos", 9, "normal"), bd=0, justify="right")
+        self.time_label.pack(anchor="e")
+        # Backward-compatible reference for existing theme refresh code.
+        self.creator_label = self.date_label
+        self.update_header_datetime()
         # Modern tile-dashboard shell: fixed left navigation + page workspace
         shell=tk.Frame(self,bg=BG)
         shell.pack(fill="both",expand=True)
@@ -168,13 +261,21 @@ class App(tk.Tk):
         self.sidebar.pack(side="left",fill="y")
         self.sidebar.pack_propagate(False)
         self.nav_buttons={}
-        tk.Label(self.sidebar,text="WORKSPACE",bg="#09090B",fg="#B8B8C0",font=("Aptos",9,"bold")).pack(anchor="w",padx=14,pady=(15,9))
+        self.workspace_label=tk.Label(self.sidebar,text="WORKSPACE",bg="#09090B",fg="#E5E7EB",
+                                     font=("Aptos",13,"bold"))
+        self.workspace_label.pack(anchor="w",padx=14,pady=(18,13))
         # Responsive workspace without page-level scrolling. Individual data
         # tables get their own scrollbars; action buttons remain in the viewport.
         workspace_outer=tk.Frame(shell,bg=BG)
         workspace_outer.pack(side="left",fill="both",expand=True,padx=8,pady=8)
         self.workspace=tk.Frame(workspace_outer,bg=BG)
         self.workspace.pack(fill="both",expand=True)
+        # Persistent branded footer shared by every page.
+        self.dashboard_footer = tk.Label(
+            workspace_outer,
+            text="© 2026 Twilight Accounting Software  |  Developed by Abhishek Mishra  |  Simplifying Business Accounting",
+            bg=BG, fg="#9FA3AE", font=("Aptos", 9), anchor="center")
+        self.dashboard_footer.pack(fill="x", padx=12, pady=(5,3))
         def _responsive_shell(event=None):
             width=shell.winfo_width()
             sidebar_width = 165 if width < 900 else (195 if width < 1150 else 230)
@@ -186,14 +287,21 @@ class App(tk.Tk):
         shell.bind("<Configure>",_responsive_shell,add="+")
         self.pages={}
         self.build_dashboard()
-        self.build_entry_tab("Sales Entry","sales")
-        self.build_entry_tab("Purchase Entry","purchases")
+        self.build_entries_page()
+        self.build_entry_tab("SALES ENTRY","sales")
+        self.build_entry_tab("PURCHASE ENTRY","purchases")
         self.build_expenses()
         self.build_parties("Customers", "customers")
         self.build_parties("Suppliers", "suppliers")
         self.build_reports()
         self.build_settings()
         self.build_about()
+        # Place the small version caption immediately below the About nav button.
+        self.sidebar_version_label = tk.Label(
+            self.sidebar, text=f"TAV Version {APP_VERSION}",
+            bg="#09090B", fg="#9CA3AF", font=("Aptos", 8), bd=0
+        )
+        self.sidebar_version_label.pack(anchor="w", padx=14, pady=(0, 8))
         self.build_capital()
         self.show_page("Dashboard")
         self.refresh_dashboard()
@@ -203,10 +311,10 @@ class App(tk.Tk):
     def page(self,title):
         f=tk.Frame(self.workspace,bg=BG)
         self.pages[title]=f
-        b=tk.Button(self.sidebar,text="   "+title,anchor="w",command=lambda t=title:self.show_page(t),
+        b=tk.Button(self.sidebar,text="   "+title.upper(),anchor="w",command=lambda t=title:self.show_page(t),
                     bg="#FFFFFF",fg="#202124",activebackground="#F05A45",activeforeground="white",
-                    font=("Aptos",11,"bold"),relief="flat",bd=0,padx=8,pady=9,cursor="hand2")
-        b.pack(fill="x",padx=7,pady=2)
+                    font=("Aptos",11,"bold"),relief="flat",bd=0,padx=10,pady=16,cursor="hand2")
+        b.pack(fill="x",padx=7,pady=9)
         def on_enter(_event, t=title, btn=b):
             # Match the Dark theme's red/orange accent in BOTH themes.
             # Keep the currently selected page accented even while hovered.
@@ -230,6 +338,16 @@ class App(tk.Tk):
         if title == "Reports" and hasattr(self, "report_home") and hasattr(self, "report_detail"):
             self.report_detail.pack_forget()
             self.report_home.pack(fill="both",expand=True)
+        if title == "Entries":
+            # Every sidebar Entries click returns to the landing workspace,
+            # never leaves a previously opened transaction form visible.
+            if hasattr(self, "entries_home") and hasattr(self, "entries_form_host"):
+                self.entries_form_host.pack_forget()
+                for frame in self.entry_tab_frames.values():
+                    frame.pack_forget()
+                self.entries_home.pack(fill="both",expand=True)
+            if hasattr(self, "entry_summary_labels"):
+                self.update_entries_summary()
         for name,button in self.nav_buttons.items():
             dark = getattr(self, "theme_mode", "Dark") == "Dark"
             selected = (name == title)
@@ -241,12 +359,14 @@ class App(tk.Tk):
         f = self.page("About")
         tk.Label(f, text="ABOUT", bg=BG, fg="#F4F4F6",
                  font=("Aptos", 24, "bold")).pack(anchor="w", padx=24, pady=(20, 6))
-        tk.Label(f, text="Twilight Accounting Software", bg=BG, fg="#F05A45",
+        tk.Label(f, text="TWILIGHT ACCOUNTING SOFTWARE", bg=BG, fg="#F05A45",
                  font=("Aptos", 18, "bold")).pack(anchor="w", padx=26, pady=(12, 4))
-        tk.Label(f, text="Version  V 1.0.0", bg=BG, fg="#B5B5BE",
+        tk.Label(f, text=f"TAV Version  {APP_VERSION}", bg=BG, fg="#B5B5BE",
                  font=("Aptos", 11, "bold")).pack(anchor="w", padx=28, pady=(0, 18))
         panel = tk.Frame(f, bg=PANEL, highlightthickness=1, highlightbackground="#F05A45")
+        self.about_panel = panel
         panel.pack(fill="x", padx=24, pady=8)
+        panel.pack_propagate(True)
         tk.Label(panel, text="Developed & Copyright © 2026 Abhishek Mishra. All Rights Reserved.", bg=PANEL, fg="#F4F4F6",
                  font=("Aptos", 15, "bold")).pack(anchor="w", padx=20, pady=(18, 10))
         about_text = ("Abhishek Mishra is the creator of Twilight Accounting Software, "
@@ -256,15 +376,36 @@ class App(tk.Tk):
                       "useful features and a straightforward experience to help make routine "
                       "record-keeping simpler. This first release marks the beginning of "
                       "the journey—with more thoughtful improvements to come.")
-        tk.Label(panel, text=about_text, bg=PANEL, fg="#D0D0D5", justify="left",
-                 wraplength=850, font=("Aptos", 11)).pack(anchor="w", padx=20, pady=(0, 20))
-        tk.Label(f, text="Thank you for using Twilight Accounting Software.", bg=BG,
-                 fg="#B5B5BE", font=("Aptos", 10, "italic")).pack(anchor="w", padx=28, pady=14)
+        about_label = tk.Label(panel, text=about_text, bg=PANEL, fg="#D0D0D5", justify="left",
+                 wraplength=700, font=("Aptos", 11))
+        about_label.pack(anchor="w", padx=20, pady=(0, 20))
+        contact = tk.Frame(panel, bg=PANEL)
+        contact.pack(anchor="w", padx=20, pady=(0, 18), fill="x")
+        tk.Label(contact, text="GitHub:", bg=PANEL, fg="#F4F4F6",
+                 font=("Aptos", 11, "bold")).pack(side="left")
+        github = tk.Label(contact, text="https://github.com/avshek256-prog", bg=PANEL,
+                          fg="#66B3FF", cursor="hand2", font=("Aptos", 11, "underline"))
+        github.pack(side="left", padx=(8, 18))
+        github.bind("<Button-1>", lambda e: __import__("webbrowser").open("https://github.com/avshek256-prog"))
+        tk.Label(contact, text="Email:", bg=PANEL, fg="#F4F4F6",
+                 font=("Aptos", 11, "bold")).pack(side="left")
+        email = tk.Label(contact, text="avshek256@gmail.com", bg=PANEL,
+                         fg="#66B3FF", cursor="hand2", font=("Aptos", 11, "underline"))
+        email.pack(side="left", padx=(8, 0))
+        email.bind("<Button-1>", lambda e: __import__("webbrowser").open("mailto:avshek256@gmail.com"))
+        def _about_resize(event=None):
+            # Recalculate paragraph wrapping against the restored window width.
+            about_label.configure(wraplength=max(260, panel.winfo_width()-48))
+        panel.bind("<Configure>", _about_resize, add="+")
+        f.bind("<Configure>", _about_resize, add="+")
+        self.about_thank_you_label = tk.Label(f, text="THANK YOU FOR USING TWILIGHT ACCOUNTING SOFTWARE.", bg=BG,
+                 fg="#B5B5BE", font=("Aptos", 10, "italic"))
+        self.about_thank_you_label.pack(anchor="w", padx=28, pady=14)
 
     def build_settings(self):
         f=self.page("Settings")
         tk.Label(f,text="SETTINGS",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=24,pady=(20,6))
-        tk.Label(f,text="Appearance and database maintenance",bg=BG,fg="#B5B5BE",font=("Aptos",11)).pack(anchor="w",padx=26,pady=(0,18))
+        tk.Label(f,text="APPEARANCE AND DATABASE MAINTENANCE",bg=BG,fg="#B5B5BE",font=("Aptos",11)).pack(anchor="w",padx=26,pady=(0,18))
 
         # Responsive two-column grid: two cards on each row, avoiding long vertical overflow.
         grid=tk.Frame(f,bg=BG)
@@ -274,7 +415,7 @@ class App(tk.Tk):
 
         appearance=tk.LabelFrame(grid,text="  APPEARANCE  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold"))
         appearance.grid(row=0,column=0,sticky="nsew",padx=6,pady=6)
-        tk.Label(appearance,text="Choose application theme",bg=PANEL,fg="#F4F4F6",font=("Aptos",12)).pack(anchor="w",padx=16,pady=(12,8))
+        tk.Label(appearance,text="CHOOSE APPLICATION THEME",bg=PANEL,fg="#F4F4F6",font=("Aptos",12)).pack(anchor="w",padx=16,pady=(12,8))
         self.theme_choice=tk.StringVar(value="Dark")
         row=tk.Frame(appearance,bg=PANEL); row.pack(anchor="w",padx=16,pady=(0,14))
         tk.Radiobutton(row,text="Dark Mode",variable=self.theme_choice,value="Dark",command=lambda:self.apply_theme("Dark"),bg=PANEL,fg="#F4F4F6",selectcolor="#34343A",activebackground=PANEL,activeforeground="#F4F4F6",font=("Aptos",11)).pack(side="left",padx=(0,18))
@@ -417,7 +558,8 @@ class App(tk.Tk):
             messagebox.showerror("Reset Failed",f"Database reset failed: {exc}")
 
     def build_capital(self):
-        f=self.page("Capital & Investment")
+        f=self.entry_tab_frames["Capital Investment"]
+        self.add_entry_back_button(f)
         tk.Label(f,text="CAPITAL & INVESTMENT",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=24,pady=(20,8))
         panel=tk.LabelFrame(f,text="  RECORD CAPITAL / RETURN  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold")); panel.pack(fill="x",padx=24,pady=12)
         vars={}; fields=[("Date",date.today().strftime("%d/%m/%Y")),("Entry Type","Contribution"),("Source Type","Owner Capital"),("Person / Source",""),("Amount (₹)",""),("Payment Mode","Cash"),("Remarks","")]
@@ -547,8 +689,10 @@ class App(tk.Tk):
     def apply_theme(self,mode,save=True):
         self.theme_mode=mode
         if hasattr(self,"theme_choice"): self.theme_choice.set(mode)
+        if hasattr(self,"workspace_label"):
+            self.workspace_label.configure(bg="#09090B",fg="#FFFFFF")
         dark=(mode=="Dark")
-        palette={"BG":"#151518" if dark else "#D2B48C","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B","HEADER":"#09090B" if dark else "#FFFFFF"}
+        palette={"BG":"#151518" if dark else "#F3E8D7","PANEL":"#222228" if dark else "#FFFFFF","FIELD":"#101014" if dark else "#FFFFFF","INK":"#F4F4F6" if dark else "#202124","MINT":"#B8BBC4" if dark else "#62666D","SIDEBAR":"#09090B","HEADER":"#09090B" if dark else "#FFFFFF"}
         self.configure(bg=palette["BG"])
         try:
             self.style.configure("TFrame",background=palette["BG"]); self.style.configure("TLabel",background=palette["BG"],foreground=palette["INK"])
@@ -562,7 +706,7 @@ class App(tk.Tk):
                 cls=widget.winfo_class()
                 oldbg=widget.cget("bg") if "bg" in widget.keys() else None
                 oldfg=widget.cget("fg") if "fg" in widget.keys() else None
-                bgmap={"#151518":palette["BG"],"#F3F4F6":palette["BG"],"#D2B48C":palette["BG"],"#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#FFFFFF","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
+                bgmap={"#151518":palette["BG"],"#F3F4F6":palette["BG"],"#D2B48C":palette["BG"],"#F3E8D7":palette["BG"],"#222228":palette["PANEL"],"#FFFFFF":"#222228" if dark else "#FFFFFF","#101014":palette["FIELD"],"#09090B":palette["SIDEBAR"],"#E5E7EB":"#09090B" if dark else "#FFFFFF","#2B2B32":"#D1D5DB" if not dark else "#2B2B32","#D1D5DB":"#2B2B32" if dark else "#D1D5DB","#3A3A40":"#E5E7EB" if not dark else "#3A3A40"}
                 fgmap={"#FFC857":palette["INK"] if not dark else "#FFC857","#F4F4F6":palette["INK"],"#F0F0F2":palette["INK"],"#ECFDF5":palette["INK"],"#FFFFFF":palette["INK"] if not dark else "#FFFFFF","white":palette["INK"] if not dark else "#FFFFFF","#202124":palette["INK"],"#111827":palette["INK"],"#374151":palette["INK"],"#4B5563":palette["INK"],"#62666D":palette["INK"],"#B5B5BE":"#4B5563" if not dark else "#B5B5BE","#9FA3AE":"#4B5563" if not dark else "#9FA3AE","#D8DEE8":"#374151" if not dark else "#D8DEE8","#D0D0D5":"#374151" if not dark else "#D0D0D5","#62666D":"#4B5563" if not dark else "#B5B5BE"}
                 if oldbg in bgmap: widget.configure(bg=bgmap[oldbg])
                 if oldfg in fgmap: widget.configure(fg=fgmap[oldfg])
@@ -595,7 +739,10 @@ class App(tk.Tk):
             for title_layer, title_color in title_layers:
                 title_layer.configure(bg=palette["HEADER"], fg=title_color,
                                      font=("Georgia", 20, "normal"))
-            self.creator_label.configure(bg=palette["HEADER"], fg=("#B8B8C0" if dark else "#555B65"))
+            self.date_label.configure(bg=palette["HEADER"], fg=("#FFFFFF" if dark else "#333333"), font=("Aptos", 19, "normal", "italic"))
+            self.time_label.configure(bg=palette["HEADER"], fg=("#FFFFFF" if dark else "#333333"),
+                                     font=("Aptos", 11, "normal", "italic"))
+            self.datetime_frame.configure(bg=palette["HEADER"])
             self.header.configure(bg=palette["HEADER"])
         except Exception:
             pass
@@ -625,6 +772,43 @@ class App(tk.Tk):
             except Exception: pass
             for child in widget.winfo_children(): refresh_special(child)
         refresh_special(self)
+        if hasattr(self, "dashboard_footer"):
+            self.dashboard_footer.configure(bg=palette["BG"], fg=("#9FA3AE" if dark else "#000000"))
+        if hasattr(self, "about_thank_you_label"):
+            self.about_thank_you_label.configure(fg=("#B5B5BE" if dark else "#000000"))
+        if hasattr(self, "sidebar_version_label"):
+            self.sidebar_version_label.configure(bg="#09090B", fg="#9CA3AF")
+        # Keep WORKSPACE heading pure white in the sidebar in Light mode too.
+        if hasattr(self, "workspace_label"):
+            self.workspace_label.configure(bg="#09090B", fg="#FFFFFF")
+        # Summary tiles: use black cards with light lettering in Light theme.
+        for box, metric_label, value_label in getattr(self, "entry_summary_boxes", []):
+            tile_bg = "#000000" if not dark else "#1D1D23"
+            tile_fg = "#FFFFFF"
+            box.configure(bg=tile_bg, highlightbackground=("#333333" if not dark else "#34343D"))
+            metric_label.configure(bg=tile_bg, fg=tile_fg)
+            value_label.configure(bg=tile_bg, fg=tile_fg)
+        # About card remains dark with readable light text in Light theme.
+        if hasattr(self, "about_panel"):
+            about_bg = "#222228"
+            self.about_panel.configure(bg=about_bg)
+            def style_about(widget):
+                try:
+                    cls = widget.winfo_class()
+                    if cls == "Label":
+                        txt = str(widget.cget("text"))
+                        fg = "#66B3FF" if txt.startswith("https://") or "@" in txt else "#F4F4F6"
+                        widget.configure(bg=about_bg, fg=fg)
+                    elif cls == "Frame":
+                        widget.configure(bg=about_bg)
+                except Exception:
+                    pass
+                for child in widget.winfo_children(): style_about(child)
+            style_about(self.about_panel)
+        if hasattr(self, "entries_today_label"):
+            self.entries_today_label.configure(fg=("#000000" if not dark else "#A8A8B2"))
+        if hasattr(self, "entries_footer_label"):
+            self.entries_footer_label.configure(fg=("#000000" if not dark else "#666671"))
         # Navigation tiles: dark theme uses white tiles with black text and a crisp
         # white outline; light theme keeps black tiles with white text.
         for name, button in getattr(self, "nav_buttons", {}).items():
@@ -646,10 +830,124 @@ class App(tk.Tk):
             try: (APP_DATA_DIR / "twilight_settings.json").write_text(json.dumps({"theme":mode}),encoding="utf-8")
             except Exception: pass
 
+    def build_entries_page(self):
+        """Polished Entries landing page with compact colored actions and live daily totals."""
+        f=self.page("Entries")
+        self.entries_home=tk.Frame(f,bg=BG)
+        self.entries_home.pack(fill="both",expand=True)
+
+        hero=tk.Frame(self.entries_home,bg="#202027",highlightbackground="#34343D",highlightthickness=1)
+        hero.pack(fill="x",padx=22,pady=(20,15))
+        tk.Label(hero,text="TRANSACTION WORKSPACE",bg="#202027",fg="#F05A45",
+                 font=("Aptos",9,"bold")).pack(anchor="w",padx=20,pady=(15,3))
+        tk.Label(hero,text="MANAGE YOUR TRANSACTIONS",bg="#202027",fg="#F5F5F7",
+                 font=("Aptos",22,"bold")).pack(anchor="w",padx=20)
+        tk.Label(hero,text="CHOOSE A TRANSACTION TYPE BELOW TO RECORD A NEW ENTRY.",
+                 bg="#202027",fg="#A8A8B2",font=("Aptos",10)).pack(anchor="w",padx=20,pady=(3,15))
+
+        self.entry_tab_frames={}
+        tile_area=tk.Frame(self.entries_home,bg=BG)
+        # Expand the grid container with the window; card dimensions stay fixed.
+        tile_area.pack(fill="x",anchor="center",pady=(3,12))
+        options=[("SALES ENTRY","Record customer sales","↗","#E53935"),
+                ("PURCHASE ENTRY","Record supplier purchases","▣","#D5A514"),
+                ("EXPENSES","Track business expenses","≡","#239B56"),
+                ("CAPITAL INVESTMENT","Record capital or returns","₹","#1976D2")]
+        # Static entry cards: no hover bindings or dynamic repaint.
+        card_palette=[
+            ("#FCE8E6","#B42318"),  # Sales - soft red
+            ("#FFF4CC","#8A6100"),  # Purchase - soft yellow
+            ("#E4F5EA","#176B3A"),  # Expenses - soft green
+            ("#E2EEFC","#174A8B"),  # Capital - soft blue
+        ]
+        for idx,(title,desc,icon,color) in enumerate(options):
+            card_bg,card_fg=card_palette[idx]
+            card=tk.Frame(tile_area,bg=card_bg,highlightbackground=color,highlightthickness=2,
+                          bd=0,width=280,height=270)
+            card.grid(row=0,column=idx,padx=0,pady=8)
+            card.grid_propagate(False)
+            # Equal weighted columns distribute extra width as spacing around
+            # fixed-size cards when the application is maximized/resized.
+            tile_area.grid_columnconfigure(idx,weight=1,uniform="entrycard_spacing")
+            accent=tk.Frame(card,bg=color,height=5)
+            accent.pack(side="top",fill="x")
+            body=tk.Frame(card,bg=card_bg)
+            body.pack(fill="both",expand=True,padx=9,pady=8)
+            badge=tk.Label(body,text=icon,bg=color,fg="#FFFFFF",
+                           font=("Segoe UI Symbol",22,"bold"),width=3,height=1,relief="flat")
+            badge.pack(anchor="center",pady=(0,5))
+            # Hover changes only the icon badge's background; glyph color stays white.
+            badge.bind("<Enter>",lambda e,w=badge,c=color:w.configure(bg="#202124",fg="#FFFFFF"))
+            badge.bind("<Leave>",lambda e,w=badge,c=color:w.configure(bg=c,fg="#FFFFFF"))
+            tk.Label(body,text=title,bg=card_bg,fg="#000000",
+                     font=("Aptos",11,"bold"),wraplength=250,justify="center").pack(anchor="center")
+            tk.Label(body,text=desc,bg=card_bg,fg="#111111",
+                     font=("Aptos",11),wraplength=220,justify="center").pack(anchor="center",pady=(3,0))
+            # Whole card remains clickable to open the relevant entry; no hover behavior.
+            canonical_title={"EXPENSES":"Expenses","CAPITAL INVESTMENT":"Capital Investment"}.get(title,title)
+            card.bind("<Button-1>",lambda e,t=canonical_title:self.show_entry_form(t))
+            for widget in (body,badge,*body.winfo_children()):
+                widget.bind("<Button-1>",lambda e,t=canonical_title:self.show_entry_form(t))
+
+        summary=tk.Frame(self.entries_home,bg=BG)
+        summary.pack(fill="x",padx=22,pady=(5,4))
+        self.entries_today_label=tk.Label(summary,text="TODAY AT A GLANCE",bg=BG,
+                 fg=("#A8A8B2" if getattr(self,"theme_mode","Dark")=="Dark" else "#000000"),
+                 font=("Aptos",9,"bold"))
+        self.entries_today_label.pack(anchor="w",pady=(0,7))
+        self.entry_summary_labels={}
+        self.entry_summary_boxes=[]
+        summary_grid=tk.Frame(summary,bg=BG); summary_grid.pack(fill="x")
+        metrics=[("Sales","#E53935"),("Purchase","#D5A514"),("Expenses","#239B56"),("Capital","#1976D2")]
+        for col,(key,color) in enumerate(metrics):
+            box=tk.Frame(summary_grid,bg="#1D1D23",highlightbackground="#34343D",highlightthickness=1)
+            box.grid(row=0,column=col,sticky="ew",padx=4)
+            summary_grid.grid_columnconfigure(col,weight=1,uniform="entrysum")
+            metric_label=tk.Label(box,text=key.upper(),bg="#1D1D23",fg="#FFFFFF",font=("Aptos",12,"bold"))
+            metric_label.pack(anchor="w",padx=10,pady=(8,1))
+            val=tk.Label(box,text="₹0.00",bg="#1D1D23",fg="#FFFFFF",font=("Aptos",16,"bold"))
+            val.pack(anchor="w",padx=10,pady=(0,8)); self.entry_summary_labels[key]=val
+            self.entry_summary_boxes.append((box,metric_label,val))
+        self.entries_footer_label=tk.Label(self.entries_home,text="Twilight Accounting  •  Simple. Organized. Reliable.",
+                 bg=BG,fg=("#666671" if getattr(self,"theme_mode","Dark")=="Dark" else "#000000"),font=("Aptos",8))
+        self.entries_footer_label.pack(anchor="center",pady=(9,3))
+
+        self.entries_form_host=tk.Frame(f,bg=BG)
+        for title in ("SALES ENTRY","PURCHASE ENTRY","Expenses","Capital Investment"):
+            self.entry_tab_frames[title]=tk.Frame(self.entries_form_host,bg=BG)
+        self.update_entries_summary()
+
+    def update_entries_summary(self):
+        if not hasattr(self,"entry_summary_labels"): return
+        today=date.today().isoformat()
+        with db() as con:
+            totals={
+                "Sales":con.execute("SELECT COALESCE(SUM(amount),0) FROM sales WHERE txn_date=?",(today,)).fetchone()[0],
+                "Purchase":con.execute("SELECT COALESCE(SUM(amount),0) FROM purchases WHERE txn_date=?",(today,)).fetchone()[0],
+                "Expenses":con.execute("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE txn_date=?",(today,)).fetchone()[0],
+                "Capital":con.execute("SELECT COALESCE(SUM(CASE WHEN entry_type='Return' THEN -amount ELSE amount END),0) FROM capital_entries WHERE txn_date=?",(today,)).fetchone()[0]}
+        for key,label in self.entry_summary_labels.items(): label.configure(text=money(totals[key]))
+
+    def show_entry_form(self,title):
+        self.entries_home.pack_forget()
+        for frame in self.entry_tab_frames.values(): frame.pack_forget()
+        self.entries_form_host.pack(fill="both",expand=True)
+        frame=self.entry_tab_frames[title]
+        frame.pack(fill="both",expand=True)
+
+    def back_to_entries(self):
+        self.entries_form_host.pack_forget()
+        self.entries_home.pack(fill="both",expand=True)
+
+    def add_entry_back_button(self,frame):
+        tk.Button(frame,text="← Back to Entries",command=self.back_to_entries,
+                  bg="#303038",fg="white",activebackground="#45454F",activeforeground="white",
+                  relief="flat",font=("Aptos",10,"bold"),cursor="hand2").pack(anchor="w",padx=22,pady=(12,4))
+
     def build_dashboard(self):
         f=self.page("Dashboard")
-        tk.Label(f,text="Dashboard",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=18,pady=(18,2))
-        tk.Label(f,text="Your business at a glance",bg=BG,fg="#B5B5BE",font=("Aptos",11)).pack(anchor="w",padx=20,pady=(0,15))
+        tk.Label(f,text="DASHBOARD",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=18,pady=(18,2))
+        tk.Label(f,text="YOUR BUSINESS AT A GLANCE",bg=BG,fg="#B5B5BE",font=("Aptos",11)).pack(anchor="w",padx=20,pady=(0,15))
         # Elegant 3-column x 2-row financial overview; Quick Actions removed.
         self.cards=tk.Frame(f,bg=BG)
         self.cards.pack(fill="both",expand=True,padx=14,pady=(0,12))
@@ -663,18 +961,27 @@ class App(tk.Tk):
             ("today_purchase","Today's Purchase","Purchases recorded today","#3678E5","▣"),
             ("month_sales","This Month Sales","Sales total this month","#D94C79","₹"),
             ("month_purchase","This Month Purchase","Purchases total this month","#E58A24","▣"),
-            ("customer_due","Customer Receivable","Amount due from customers","#16A6A1","↓"),
-            ("supplier_due","Supplier Payable","Amount payable to suppliers","#6B5BD2","↑")]
+            ("customer_due","Customer Receivable","Net receivable after customer advances","#16A6A1","↓"),
+            ("supplier_due","Supplier Payable","Net payable after supplier advances","#6B5BD2","↑")]
         for idx,(key,title,subtitle,accent,icon) in enumerate(card_items):
             row,col=divmod(idx,3)
             card=tk.Frame(self.cards,bg=PANEL,highlightbackground=accent,highlightthickness=1,bd=0)
             card.grid(row=row,column=col,sticky="nsew",padx=5,pady=5,ipady=4)
             strip=tk.Frame(card,bg=accent,height=4); strip.pack(fill="x",side="top")
-            tk.Label(card,text=icon,bg=PANEL,fg=accent,font=("Aptos",21,"bold")).pack(anchor="w",padx=14,pady=(8,1))
-            tk.Label(card,text=title,bg=PANEL,fg="#F0F0F2",font=("Aptos",11,"bold")).pack(anchor="w",padx=14,pady=(1,2))
-            tk.Label(card,text=subtitle,bg=PANEL,fg="#9FA3AE",font=("Aptos",8)).pack(anchor="w",padx=14)
-            val=tk.Label(card,text="₹0.00",bg=PANEL,fg="#FFFFFF",font=("Aptos",17,"bold"))
-            val.pack(anchor="w",padx=14,pady=(6,8)); self.card_labels[key]=val
+            tk.Label(card,text=icon,bg=PANEL,fg=accent,font=("Aptos",28,"bold")).pack(anchor="w",padx=14,pady=(10,2))
+            tk.Label(card,text=title,bg=PANEL,fg="#F0F0F2",font=("Aptos",14,"bold")).pack(anchor="w",padx=14,pady=(2,3))
+            tk.Label(card,text=subtitle,bg=PANEL,fg="#9FA3AE",font=("Aptos",10)).pack(anchor="w",padx=14)
+            val=tk.Label(card,text="₹0.00",bg=PANEL,fg="#FFFFFF",font=("Aptos",21,"bold"))
+            val.pack(anchor="w",padx=14,pady=(8,10)); self.card_labels[key]=val
+
+    def update_header_datetime(self):
+        """Show live date larger than time at the right side of the app header."""
+        if not hasattr(self, "date_label") or not self.date_label.winfo_exists():
+            return
+        now = datetime.now()
+        self.date_label.configure(text=now.strftime("%d %b %Y"), font=("Aptos", 19, "normal", "italic"))
+        self.time_label.configure(text=now.strftime("%I:%M:%S %p"), font=("Aptos", 11, "normal", "italic"))
+        self.after(1000, self.update_header_datetime)
 
     def refresh_reports_financial_cards(self):
         """Recalculate and update cash, receivable and payable totals live."""
@@ -709,6 +1016,7 @@ class App(tk.Tk):
             party_label="Customer" if mode=="Debit" else "Supplier"
             filterbar=tk.Frame(self.report_detail,bg=BG); filterbar.pack(fill="x",padx=14,pady=(4,8))
             tk.Label(filterbar,text=party_label+":",bg=BG,fg="white",font=("Aptos",11,"bold")).pack(side="left",padx=(4,8))
+            tk.Label(filterbar,text="Balances are shown as Outstanding / Payable or Advance.",bg=BG,fg="#FFC857",font=("Aptos",9)).pack(side="left",padx=10)
             party_var=tk.StringVar(value="All")
             combo=ttk.Combobox(filterbar,textvariable=party_var,state="readonly",width=32)
             combo.pack(side="left")
@@ -739,8 +1047,10 @@ class App(tk.Tk):
                 for row in rows:
                     vals=[float(row[1] or 0),float(row[2] or 0),float(row[3] or 0)]
                     sums=[x+y for x,y in zip(sums,vals)]
-                    tree.insert("","end",values=(row[0],money(vals[0]),money(vals[1]),money(vals[2])))
-                for key,val in zip(("Total Amount","Paid Amount","Balance"),sums): total_labels[key].config(text=f"{key}: {money(val)}")
+                    tree.insert("","end",values=(row[0],money(vals[0]),money(vals[1]),party_balance_text(vals[2], "customer" if mode=="Debit" else "supplier")))
+                for key,val in zip(("Total Amount","Paid Amount","Balance"),sums):
+                    shown = party_balance_text(val, "customer" if mode=="Debit" else "supplier") if key=="Balance" else money(val)
+                    total_labels[key].config(text=f"{key}: {shown}")
             combo.bind("<<ComboboxSelected>>",load_party)
             # Explicit double-click binding on the visible balance rows.
             # Use identify_row(event.y), not tree.focus(), which can point to
@@ -780,8 +1090,8 @@ class App(tk.Tk):
                     detail=("Payment / adjustment" if amount==0 and paid else
                             ("Sale" if mode=="Debit" else "Purchase"))
                     lt.insert("","end",values=(rec["txn_date"],rec["bill_no"] or "—",detail,
-                                                money(amount),money(paid),money(running)))
-                tk.Label(ledger,text=f"Total Balance: {money(running)}",bg="#09090B",
+                                                money(amount),money(paid),party_balance_text(running, "customer" if mode=="Debit" else "supplier")))
+                tk.Label(ledger,text=f"{party_balance_text(running, 'customer' if mode=='Debit' else 'supplier')}",bg="#09090B",
                          fg=colors[mode],font=("Aptos",12,"bold")).pack(fill="x",padx=14,pady=12)
             tree.bind("<Double-Button-1>",open_party_ledger,add="+")
             refresh_party_list(); load_party()
@@ -817,9 +1127,10 @@ class App(tk.Tk):
             self.refresh_report()
 
     def build_entry_tab(self,title,table):
-        f=self.page(title)
+        f=self.entry_tab_frames[title]
+        self.add_entry_back_button(f)
         dark = getattr(self, "theme_mode", "Dark") == "Dark"
-        tk.Label(f,text=title,bg=BG,fg=("#F0F0F2" if dark else "#202124"),font=("Aptos",18,"bold")).pack(anchor="w",padx=24,pady=(20,8))
+        tk.Label(f,text=title,bg=BG,fg=("#F0F0F2" if dark else "#202124"),font=("Aptos",25,"bold")).pack(anchor="w",padx=24,pady=(20,8))
         panel=tk.LabelFrame(f,text="  ENTRY DETAILS  ",bg=PANEL,fg="#B5B5BE",
                             font=("Aptos",11,"bold"),bd=2,relief="groove",
                             highlightbackground=GREEN3,labelanchor="nw")
@@ -902,7 +1213,7 @@ class App(tk.Tk):
                 # Payment-only entry: amount=0 and paid>0 settles an existing
                 # outstanding balance without creating a new bill.
                 payment_only=(amt==0 and paid>0)
-                if not party or party.lower().startswith("select a ") or amt<0 or paid<0 or (not payment_only and paid>amt): raise ValueError
+                if not party or party.lower().startswith("select a ") or amt<0 or paid<0: raise ValueError
                 if payment_only:
                     partycol="customer" if table=="sales" else "supplier"
                     with db() as con:
@@ -914,7 +1225,7 @@ class App(tk.Tk):
                 elif amt==0 and paid==0:
                     raise ValueError
             except Exception:
-                messagebox.showerror("Invalid entry","Enter a valid date and party. For a normal bill, amount must be positive and paid cannot exceed amount. For a balance/advance payment, leave Amount blank or set it to 0 and enter payment in Paid Amount.")
+                messagebox.showerror("Invalid entry","Enter a valid date and party. For a normal bill, amount must be positive. Overpayments are carried forward as party advance. For a balance/advance payment, leave Amount blank or set it to 0 and enter payment in Paid Amount.")
                 return
             if table=="purchases" and paid>0:
                 with db() as con:
@@ -940,7 +1251,7 @@ class App(tk.Tk):
                   activebackground=GREEN3,activeforeground="#052E24",
                   font=("Aptos",11, "bold"),relief="raised",bd=2,
                   padx=24,pady=13).pack(anchor="w",padx=38,pady=12)
-        tk.Label(f,text="Balance / advance payment: select party, set Amount/Total to 0, enter payment in Paid Amount, then Save Entry. Excess payment is carried forward as advance credit.",
+        tk.Label(f,text="Balance / advance payment: select party, set Amount/Total to 0, enter payment in Paid Amount, then Save Entry. Overpayment is carried forward automatically as Customer Advance / Supplier Advance and offsets future bills.",
                  bg=BG,fg=("#FFC857" if dark else "#202124"),font=("Aptos",10)).pack(anchor="w",padx=38,pady=(0,10))
 
     def refresh_purchase_items(self):
@@ -952,7 +1263,8 @@ class App(tk.Tk):
         if self.purchase_item_combo.get() not in items: self.purchase_item_combo.set(items[0] if items else "")
 
     def build_expenses(self):
-        f=self.page("Expenses")
+        f=self.entry_tab_frames["Expenses"]
+        self.add_entry_back_button(f)
         tk.Label(f,text="EXPENSES",bg=BG,fg="#FFFFFF",font=("Aptos",22,"bold")).pack(anchor="w",padx=22,pady=(18,4))
         category_box=tk.Frame(f,bg=BG)
         category_box.pack(anchor="w",padx=22,pady=(0,8))
@@ -1067,7 +1379,7 @@ class App(tk.Tk):
 
     def build_parties(self, title, table):
         f=self.page(title)
-        heading = "Add Customer" if table=="customers" else "Add Supplier"
+        heading = "ADD CUSTOMER" if table=="customers" else "ADD SUPPLIER"
         tk.Label(f,text=heading,bg=BG,fg="#F0F0F2",font=("Aptos",20,"bold")).pack(anchor="w",padx=22,pady=(22,10))
         panel=tk.Frame(f,bg=PANEL,highlightbackground=GREEN3,highlightthickness=1)
         panel.pack(fill="x",padx=22,pady=8)
@@ -1312,7 +1624,7 @@ class App(tk.Tk):
                   font=("Aptos",10,"bold"),width=14,height=1).pack(side="left",padx=6)
         cols=("Date","Type","Party / Category","Bill No.","Amount","Paid","Balance")
         self.tree=ttk.Treeview(f,columns=cols,show="headings",style="Report.Treeview")
-        self.style.configure("Report.Treeview",background="#222228",fieldbackground="#222228",foreground="#FFFFFF",font=("Aptos",11),rowheight=32)
+        self.style.configure("Report.Treeview",background="#222228",fieldbackground="#222228",foreground="#FFFFFF",font=("Aptos",11,"bold"),rowheight=34)
         self.style.configure("Report.Treeview.Heading",background="#3A3A40",foreground="#FFFFFF",font=("Aptos",11,"bold"))
         self.style.map("Report.Treeview",foreground=[("selected","#FFFFFF")],background=[("selected","#B92E24")])
         for c in cols:
@@ -1384,7 +1696,7 @@ class App(tk.Tk):
             if getattr(self,"report_mode",None) in ("Sales","Purchase"):
                 display_values=(row[0],row[1],row[2],row[3],money(row[4]),money(row[5]))
             else:
-                display_values=(row[0],row[1],row[2],row[3],money(row[4]),money(row[5]),money(row[6]))
+                display_values=(row[0],row[1],row[2],row[3],money(row[4]),money(row[5]),party_balance_text(row[6], "customer" if row[7]=="sales" else "supplier") if row[7] in ("sales","purchases") else money(row[6]))
             self.tree.insert("", "end",iid=iid,values=display_values)
             self.report_record_map[iid]=(row[7],row[8]) if len(row)>8 else (None,None)
         kind=self.kind.get()
@@ -1576,8 +1888,9 @@ class App(tk.Tk):
             ("Purchase Report","Supplier purchases, payments and payable","Purchase","#3678E5","▣"),
             ("Expense Report","Expense entries and date-wise totals","Expenses","#E58A24","₹"),
             ("Total Cash in Hand","Actual recorded cash balance","Cash","#F2C230","₹"),
-            ("Debit Report","Total amount receivable from customers","Debit","#D94C79","↓"),
-            ("Credit Report","Total amount payable to suppliers","Credit","#6B5BD2","↑")]
+            ("Debit Report","Receivable after customer advances are netted","Debit","#D94C79","↓"),
+            ("Credit Report","Payable after supplier advances are netted","Credit","#6B5BD2","↑"),
+            ("Sales Analytics","Monthly and yearly sales charts, top customers","Analytics","#18AFC0","📊")]
         with db() as con:
             cash_received=float(con.execute("SELECT COALESCE(SUM(paid),0) FROM sales").fetchone()[0])
             purchase_paid=float(con.execute("SELECT COALESCE(SUM(paid),0) FROM purchases").fetchone()[0])
@@ -1594,23 +1907,52 @@ class App(tk.Tk):
             card=tk.Frame(cards,bg=PANEL,highlightbackground=color,highlightthickness=2)
             card.grid(row=row,column=col,sticky="nsew",padx=9,pady=9)
             top=tk.Frame(card,bg=PANEL); top.pack(fill="x",padx=18,pady=(13,3))
-            tk.Label(top,text=icon,bg=PANEL,fg=color,font=("Aptos",30,"bold")).pack(side="left")
+            # Compact colored icon badge, keeping the glyph neatly inside a box.
+            icon_box=tk.Frame(top,bg="#202A35",width=48,height=48,
+                             highlightbackground=color,highlightthickness=1)
+            icon_box.pack(side="left",padx=(0,10)); icon_box.pack_propagate(False)
+            tk.Label(icon_box,text=icon,bg="#202A35",fg=color,
+                     font=("Aptos",20,"bold")).pack(expand=True,fill="both")
             if mode in ("Cash","Debit","Credit"):
                 amount_label=tk.Label(top,text=money(financial_totals[mode]),bg=PANEL,fg=color,font=("Aptos",19,"bold"))
                 amount_label.pack(side="left",padx=(10,0))
                 self.report_financial_labels[mode]=amount_label
             tk.Label(card,text=title,bg=PANEL,fg="white",font=("Aptos",16,"bold")).pack(anchor="w",padx=18,pady=(2,0))
             tk.Label(card,text=desc,bg=PANEL,fg="#B5B5BE",font=("Aptos",10),wraplength=260,justify="left").pack(anchor="w",padx=18,pady=(5,12))
-            if mode == "Cash":
-                tk.Label(card,text="ACTUAL CASH AVAILABLE",bg=PANEL,fg="#F2C230",font=("Aptos",10,"bold")).pack(anchor="w",padx=18,pady=(0,15))
+            # Every report card is a single click target; remove the separate
+            # "OPEN REPORT" button. Bind the callback to all nested widgets
+            # (including icon badge and financial amount labels).
+            if mode == "Analytics":
+                callback = self.open_sales_analytics
+            elif mode in ("Cash", "Debit", "Credit"):
+                callback = lambda m=mode: self.open_financial_report(m)
             else:
-                # Route financial summaries to their dedicated renderer; transaction
-                # reports (Sales/Purchase/Expenses) use the date/party report view.
-                if mode in ("Debit", "Credit"):
-                    action = lambda m=mode: self.open_financial_report(m)
-                else:
-                    action = lambda m=mode: self.open_report_mode(m)
-                tk.Button(card,text="OPEN REPORT  →",command=action,bg=color,fg="white",activebackground=color,relief="flat",font=("Aptos",10,"bold"),padx=12,pady=7,cursor="hand2").pack(anchor="w",padx=14,pady=(0,10))
+                callback = lambda m=mode: self.open_report_mode(m)
+
+            def bind_card_click(widget, cb=callback):
+                widget.configure(cursor="hand2")
+                widget.bind("<Button-1>", lambda _event, action=cb: action())
+                for child in widget.winfo_children():
+                    bind_card_click(child, cb)
+
+            bind_card_click(card)
+            # Hover affects ONLY the compact icon badge; the outer report card
+            # and all surrounding content remain visually unchanged.
+            badge_normal="#202A35"
+            badge_hover="#34483F"
+            def badge_enter(_event=None, box=icon_box, glyph=None):
+                box.configure(bg=badge_hover)
+                for child in box.winfo_children():
+                    child.configure(bg=badge_hover)
+            def badge_leave(_event=None, box=icon_box, glyph=None):
+                box.configure(bg=badge_normal)
+                for child in box.winfo_children():
+                    child.configure(bg=badge_normal)
+            icon_box.bind("<Enter>",badge_enter)
+            icon_box.bind("<Leave>",badge_leave)
+            for badge_child in icon_box.winfo_children():
+                badge_child.bind("<Enter>",badge_enter)
+                badge_child.bind("<Leave>",badge_leave)
         self.report_detail=tk.Frame(f,bg=BG)
 
     def open_report_mode(self,mode):
@@ -1654,7 +1996,7 @@ class App(tk.Tk):
         tk.Button(filters,text="Edit Selected",command=self.edit_selected_report,bg="#F2C230",fg="#171719",relief="flat",font=("Aptos",10,"bold"),padx=12,pady=7).pack(side="left",padx=4)
         cols=("Date","Type","Party / Category","Bill No.","Amount","Paid")
         self.tree=ttk.Treeview(self.report_detail,columns=cols,show="headings",style="Report.Treeview")
-        self.style.configure("Report.Treeview",background="#222228",fieldbackground="#222228",foreground="#FFFFFF",font=("Aptos",11),rowheight=32)
+        self.style.configure("Report.Treeview",background="#222228",fieldbackground="#222228",foreground="#FFFFFF",font=("Aptos",11,"bold"),rowheight=34)
         self.style.configure("Report.Treeview.Heading",background="#3A3A40",foreground="#FFFFFF",font=("Aptos",11,"bold"))
         for c in cols: self.tree.heading(c,text=c); self.tree.column(c,width=135,anchor="w")
         self.tree.pack(fill="both",expand=True,padx=14,pady=8)
@@ -1663,6 +2005,82 @@ class App(tk.Tk):
         self.report_balance=tk.Label(totals,text="Total Remaining Balance: ₹0.00",bg="#09090B",fg="#3678E5",font=("Aptos",11,"bold")); self.report_balance.pack(side="left",expand=True,padx=10,pady=12)
         self.report_expenses=tk.Label(totals,text="",bg="#09090B",fg="#E58A24",font=("Aptos",11,"bold"));
         self.refresh_report()
+
+    def open_sales_analytics(self):
+        self.report_home.pack_forget()
+        self.report_detail.pack(fill="both",expand=True)
+        for w in self.report_detail.winfo_children(): w.destroy()
+        head=tk.Frame(self.report_detail,bg=BG); head.pack(fill="x",padx=16,pady=(12,8))
+        tk.Button(head,text="← Back to Reports",command=self.back_reports,bg="#7656C9",fg="white",relief="flat",padx=12,pady=8).pack(side="left",padx=(0,14))
+        tk.Label(head,text="SALES ANALYTICS",bg=BG,fg="#18AFC0",font=("Aptos",22,"bold")).pack(side="left")
+        controls=tk.Frame(self.report_detail,bg=BG); controls.pack(fill="x",padx=18,pady=8)
+        with db() as con:
+            years=[r[0] for r in con.execute("SELECT DISTINCT substr(txn_date,1,4) FROM sales WHERE txn_date<>'' ORDER BY 1 DESC")]
+        if not years: years=[str(date.today().year)]
+        self.analytics_year=tk.StringVar(value=str(date.today().year) if str(date.today().year) in years else years[0])
+        self.analytics_view=tk.StringVar(value="Monthly")
+        self.analytics_month=tk.StringVar(value=_calendar.month_name[date.today().month])
+        tk.Label(controls,text="Chart",bg=BG,fg="white").pack(side="left",padx=(0,5))
+        view=ttk.Combobox(controls,textvariable=self.analytics_view,values=["Monthly","Yearly","Daily by Month"],state="readonly",width=15); view.pack(side="left",padx=5)
+        tk.Label(controls,text="Year",bg=BG,fg="white").pack(side="left",padx=(14,5))
+        year=ttk.Combobox(controls,textvariable=self.analytics_year,values=years,state="readonly",width=10); year.pack(side="left",padx=5)
+        tk.Label(controls,text="Month",bg=BG,fg="white").pack(side="left",padx=(14,5))
+        month=ttk.Combobox(controls,textvariable=self.analytics_month,values=list(_calendar.month_name)[1:],state="readonly",width=12); month.pack(side="left",padx=5)
+        tk.Button(controls,text="Refresh",command=self.refresh_sales_analytics,bg="#18AFC0",fg="white",relief="flat",padx=12,pady=6).pack(side="left",padx=8)
+        view.bind("<<ComboboxSelected>>",lambda _e:self.refresh_sales_analytics()); year.bind("<<ComboboxSelected>>",lambda _e:self.refresh_sales_analytics()); month.bind("<<ComboboxSelected>>",lambda _e:self.refresh_sales_analytics())
+        self.analytics_summary=tk.Label(self.report_detail,text="",bg=BG,fg="#E8E8EA",font=("Aptos",12,"bold")); self.analytics_summary.pack(fill="x",padx=20,pady=5)
+        charts=tk.Frame(self.report_detail,bg=BG); charts.pack(fill="both",expand=True,padx=16,pady=8)
+        charts.grid_columnconfigure(0,weight=4); charts.grid_columnconfigure(1,weight=1); charts.grid_rowconfigure(0,weight=1)
+        self.sales_chart=tk.Canvas(charts,bg="#17171C",highlightthickness=0,height=380); self.sales_chart.grid(row=0,column=0,sticky="nsew",padx=(0,8))
+        self.customer_chart=tk.Canvas(charts,bg="#17171C",highlightthickness=0,height=300); self.customer_chart.grid(row=0,column=1,sticky="nsew",padx=(8,0))
+        self.sales_chart.bind("<Configure>",lambda _e:self.refresh_sales_analytics()); self.customer_chart.bind("<Configure>",lambda _e:self.refresh_sales_analytics())
+        self.refresh_sales_analytics()
+
+    def refresh_sales_analytics(self):
+        if not hasattr(self,"sales_chart") or not self.sales_chart.winfo_exists(): return
+        year=self.analytics_year.get(); view=self.analytics_view.get(); month_num=list(_calendar.month_name).index(self.analytics_month.get())
+        with db() as con:
+            total=float(con.execute("SELECT COALESCE(SUM(amount),0) FROM sales WHERE substr(txn_date,1,4)=?",(year,)).fetchone()[0])
+            customers=int(con.execute("SELECT COUNT(DISTINCT customer) FROM sales WHERE substr(txn_date,1,4)=?",(year,)).fetchone()[0])
+            top=con.execute("SELECT customer,SUM(amount) total FROM sales WHERE substr(txn_date,1,4)=? GROUP BY customer ORDER BY total DESC LIMIT 8",(year,)).fetchall()
+            if view=="Monthly":
+                rows=con.execute("SELECT substr(txn_date,6,2) period,SUM(amount) total FROM sales WHERE substr(txn_date,1,4)=? GROUP BY period ORDER BY period",(year,)).fetchall()
+                vals={int(r[0]):float(r[1]) for r in rows}; labels=[_calendar.month_abbr[m] for m in range(1,13)]; data=[vals.get(m,0) for m in range(1,13)]; chart_title=f"MONTHLY SALES — {year}"; best=None
+            elif view=="Daily by Month":
+                month_key=f"{year}-{month_num:02d}"
+                rows=con.execute("SELECT substr(txn_date,9,2) day,SUM(amount) total FROM sales WHERE substr(txn_date,1,7)=? GROUP BY day ORDER BY day",(month_key,)).fetchall()
+                ndays=_calendar.monthrange(int(year),month_num)[1]; vals={int(r[0]):float(r[1]) for r in rows}; labels=[str(d) for d in range(1,ndays+1)]; data=[vals.get(d,0) for d in range(1,ndays+1)]; chart_title=f"DAILY SALES — {_calendar.month_name[month_num]} {year}"
+                best=max(rows,key=lambda r:float(r[1])) if rows else None
+            else:
+                rows=con.execute("SELECT substr(txn_date,1,4) period,SUM(amount) total FROM sales GROUP BY period ORDER BY period").fetchall(); labels=[str(r[0]) for r in rows]; data=[float(r[1]) for r in rows]; chart_title="YEARLY SALES"; best=None
+        summary=f"Sales in {year}: {money(total)}     |     Customers: {customers}     |     Top customer: {top[0][0] if top else '—'}"
+        if view=="Daily by Month": summary+=f"     |     Best day: {best[0]}/{month_num:02d}/{year} — {money(float(best[1]))}" if best else "     |     Best day: No sales"
+        self.analytics_summary.config(text=summary)
+        def bars(canvas,title,labels,values,color,highlight_index=None):
+            canvas.delete("all"); w=max(canvas.winfo_width(),300); h=max(canvas.winfo_height(),240); canvas.create_text(14,16,text=title,anchor="nw",fill="white",font=("Aptos",12,"bold"))
+            if not values or max(values or [0])<=0: canvas.create_text(w/2,h/2,text="No sales data for this period",fill="#BBBBBB"); return
+            # Dedicated value band directly below the title. Values remain vertical
+            # and are separated from the bars; the plotting area starts lower.
+            left=52; right=w-18; topy=122; bottom=h-48; span=max(1,right-left); n=len(values); step=span/n; maxv=max(values)
+            value_y=78
+            for i,v in enumerate(values):
+                bh=(bottom-topy)*v/maxv; x=left+i*step+step*.12; bw=max(3,step*.76); fill="#F2C230" if i==highlight_index else color
+                canvas.create_rectangle(x,bottom-bh,x+bw,bottom,fill=fill,outline="")
+                if n<=15 or view=="Daily by Month": canvas.create_text(x+bw/2,bottom+15,text=labels[i],fill="#D6D6D8",font=("Aptos",8))
+                if v:
+                    canvas.create_text(x+bw/2,value_y,text=f"{v:,.0f}",fill="#E8E8EA",font=("Aptos",8,"bold"),anchor="center",angle=90)
+        hi=(max(range(len(data)),key=lambda i:data[i]) if view=="Daily by Month" and data and max(data)>0 else None)
+        bars(self.sales_chart,chart_title,labels,data,"#20A464",hi)
+        clabels=[r[0] for r in top]; cvals=[float(r[1]) for r in top]
+        self.customer_chart.delete("all"); cw=max(self.customer_chart.winfo_width(),280); ch=max(self.customer_chart.winfo_height(),240)
+        self.customer_chart.create_text(14,16,text="TOP CUSTOMERS BY SALES",anchor="nw",fill="white",font=("Aptos",12,"bold"))
+        if not top: self.customer_chart.create_text(cw/2,ch/2,text="No customer sales yet",fill="#BBBBBB")
+        else:
+            maxv=max(cvals); start=54; rowh=max(24,(ch-70)/len(top)); labelw=min(112,cw*.34); barw=max(35,cw-labelw-72)
+            for i,(name,val) in enumerate(zip(clabels,cvals)):
+                y=start+i*rowh; self.customer_chart.create_text(10,y+rowh/2,text=name[:20],anchor="w",fill="#D6D6D8",font=("Aptos",9)); x=labelw
+                self.customer_chart.create_rectangle(x,y+7,x+barw*val/maxv,y+rowh-9,fill="#3678E5",outline="")
+                self.customer_chart.create_text(cw-8,y+rowh/2,text=f"₹{val:,.0f}",anchor="e",fill="white",font=("Aptos",8,"bold"))
 
     def back_reports(self):
         self.report_detail.pack_forget(); self.report_home.pack(fill="both",expand=True)
