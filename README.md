@@ -1,87 +1,86 @@
-# Twilight Accounting Software
+<div align="center">
 
-A desktop accounting application for **Day to day Small business Accounting**, built with Python and Tkinter.
+# 🌙 Twilight Accounting Software
 
-## Features
+### Simple • Practical • Desktop Accounting
 
-- Sales entry
-- Purchase entry
-- Customer management
-- Supplier management
-- Supplier item management
-- Expense management
-- Reports
-- Local SQLite database
+A Windows desktop application for organizing everyday business accounting records.
 
-## Windows Download
+![Version](https://img.shields.io/badge/version-1.1-2E8B57?style=for-the-badge)
+![Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows)
+![Portable](https://img.shields.io/badge/package-Portable%20ZIP-6A5ACD?style=for-the-badge)
 
-Download the latest Windows ZIP package from the project's **GitHub Releases** page:
+**Created by Abhishek Mishra**
 
-https://github.com/avshek256-prog/Twilight-Accounting-Software/releases
+[⬇️ Download Latest Release](../../releases) · [📝 Release Notes](../../releases/tag/v1.1)
 
+</div>
 
-## Screenshots
+---
 
-<p align="center">
-  <a href="screenshots/Screenshot%202026-12-14%20082920.png">
-    <img src="screenshots/Screenshot%202026-12-14%20082920.png" width="24%" alt="Screenshot 1">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20082938.png">
-    <img src="screenshots/Screenshot%202026-12-14%20082938.png" width="24%" alt="Screenshot 2">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20083015.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083015.png" width="24%" alt="Screenshot 3">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20083040.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083040.png" width="24%" alt="Screenshot 4">
-  </a>
-</p>
+## 🖼️ Screenshots
 
-<p align="center">
-  <a href="screenshots/Screenshot%202026-12-14%20083101.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083101.png" width="24%" alt="Screenshot 5">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20083126.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083126.png" width="24%" alt="Screenshot 6">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20083150.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083150.png" width="24%" alt="Screenshot 7">
-  </a>
-  <a href="screenshots/Screenshot%202026-12-14%20083204.png">
-    <img src="screenshots/Screenshot%202026-12-14%20083204.png" width="24%" alt="Screenshot 8">
-  </a>
-</p>
+<div align="center">
 
+### Light Theme
+<img src="screenshots/dashboard-light.webp" alt="Twilight Accounting Software light theme dashboard" width="95%">
 
-### Install and run
+### Dark Theme
+<img src="screenshots/dashboard-dark.webp" alt="Twilight Accounting Software dark theme dashboard" width="95%">
 
-1. Download the latest ZIP file from **Assets**.
-2. Extract it to a folder on your computer.
-3. Open the extracted application folder.
-4. Run the included `Twilight Frames Accounting Software.exe`.
+</div>
 
-If Windows displays a security warning, verify the file came from this project's official Releases page before deciding whether to run it.
+## ✨ Features
 
-## Database and backups
+- **Sales entries and reporting**
+- **Purchase entries and reporting**
+- **Business expense tracking**
+- **Customer and supplier records**
+- **Date-wise and customer-wise reports**
+- **Debit and credit reporting**
+- **Cash-in-hand view for cash transactions**
+- **Database backup and restore**
+- **Dark and light interface themes**
+- **No GST-entry workflow**
 
-- Accounting data is stored locally using SQLite.
-- Keep regular backups of your database file.
-- Do not delete or overwrite your database when updating unless you intentionally want to remove your records.
-- Before upgrading, close the app and back up the database.
+## 📥 Download & Install
 
-## Source code
+1. Visit [GitHub Releases](../../releases).
+2. Download the latest **Twilight Accounting Software v1.1 portable ZIP**.
+3. Extract the ZIP to a folder on your Windows PC.
+4. Run the application executable.
 
-The application is written in Python. Its interface uses Tkinter and its local database uses SQLite.
+No installer is required for the portable package.
 
-## Open source
+## 🔄 Updating
 
-The project is publicly hosted on GitHub. Bug reports, suggestions, and contributions are welcome.
+1. Make a fresh database backup before updating.
+2. Download and extract the new release to a **separate folder**.
+3. Follow any migration instructions listed with that release.
+4. Restore or transfer your data only after confirming the backup is valid.
 
-- Repository: https://github.com/avshek256-prog/Twilight-Accounting-Software
-- Releases: https://github.com/avshek256-prog/Twilight-Accounting-Software/releases
+Do not overwrite or delete your existing database until you have verified the backup.
 
-## License
+## 🔐 Data & Backup
 
-A license has not yet been specified. Until a license is added, public visibility does not automatically grant permission to reuse, redistribute, or modify the code.
+- Keep backups in a separate location or external drive.
+- Your database may contain business and customer information; do not publish it in the repository or release ZIP.
+- Download releases only from the official project repository.
 
-To formally make this project open source, add a suitable `LICENSE` file (for example, MIT if that matches your intent).
+## 📦 Repository Screenshots
+
+The `screenshots/` folder in this README package contains the dashboard images shown above. Upload that folder alongside `README.md` to your repository so the images render correctly.
+
+## 📄 License
+
+See the [`LICENSE`](LICENSE) file in this repository for the applicable license and terms.
+
+## 🙌 Credits
+
+Developed by **Abhishek Mishra**.
+
+<div align="center">
+
+**Twilight Accounting Software — Keep your business records organized.**
+
+</div>
