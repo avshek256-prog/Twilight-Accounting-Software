@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🌙 Twilight Accounting Software
+# Twilight Accounting Software
 
 ### Simple • Organized • Reliable
 
