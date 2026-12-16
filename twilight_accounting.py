@@ -560,17 +560,22 @@ class App(tk.Tk):
     def build_capital(self):
         f=self.entry_tab_frames["Capital Investment"]
         self.add_entry_back_button(f)
-        tk.Label(f,text="CAPITAL & INVESTMENT",bg=BG,fg="#F4F4F6",font=("Aptos",24,"bold")).pack(anchor="w",padx=24,pady=(20,8))
-        panel=tk.LabelFrame(f,text="  RECORD CAPITAL / RETURN  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold")); panel.pack(fill="x",padx=24,pady=12)
-        vars={}; fields=[("Date",date.today().strftime("%d/%m/%Y")),("Entry Type","Contribution"),("Source Type","Owner Capital"),("Person / Source",""),("Amount (₹)",""),("Payment Mode","Cash"),("Remarks","")]
-        grid=tk.Frame(panel,bg=PANEL); grid.pack(fill="x",padx=12,pady=12)
+        tk.Label(f,text="CAPITAL & INVESTMENT",bg=BG,fg="#F4F4F6",font=("Aptos",20,"bold")).pack(anchor="w",padx=18,pady=(7,3))
+        panel=tk.LabelFrame(f,text="  RECORD CAPITAL / RETURN  ",bg=PANEL,fg="#F4F4F6",font=("Aptos",11,"bold")); panel.pack(fill="x",padx=18,pady=4)
+        vars={}; focus_widgets={}; fields=[("Date",date.today().strftime("%d/%m/%Y")),("Entry Type","Contribution"),("Source Type","Owner Capital"),("Person / Source",""),("Amount (₹)",""),("Payment Mode","Cash"),("Remarks","")]
+        grid=tk.Frame(panel,bg=PANEL); grid.pack(fill="x",padx=8,pady=4)
         for i,(label,default) in enumerate(fields):
-            cell=tk.Frame(grid,bg=PANEL); cell.grid(row=i//2,column=i%2,sticky="ew",padx=10,pady=8); tk.Label(cell,text=label,bg=PANEL,fg="white",font=("Aptos",10,"bold")).pack(anchor="w")
+            cell=tk.Frame(grid,bg=PANEL); cell.grid(row=i//2,column=i%2,sticky="ew",padx=7,pady=3); tk.Label(cell,text=label,bg=PANEL,fg="white",font=("Aptos",9,"bold")).pack(anchor="w")
             v=tk.StringVar(value=default); vars[label]=v
             if label in ("Entry Type","Source Type","Payment Mode"):
                 vals={"Entry Type":["Contribution","Return"],"Source Type":["Owner Capital","Investor","Partner"],"Payment Mode":["Cash","UPI","Bank"]}[label]
-                ttk.Combobox(cell,textvariable=v,values=vals,state="readonly").pack(fill="x",ipady=4)
-            else: tk.Entry(cell,textvariable=v,bg=FIELD,fg="white",insertbackground="white").pack(fill="x",ipady=5)
+                widget=ttk.Combobox(cell,textvariable=v,values=vals,state="readonly")
+                widget.pack(fill="x",ipady=1)
+                focus_widgets[label]=widget
+            else:
+                widget=tk.Entry(cell,textvariable=v,bg=FIELD,fg="white",insertbackground="white")
+                widget.pack(fill="x",ipady=2)
+                focus_widgets[label]=widget
         grid.columnconfigure((0,1),weight=1)
         def save_capital():
             try: capital_date=parse_date_flexible(vars["Date"].get().strip()).isoformat(); amount=float(vars["Amount (₹)"].get())
@@ -583,9 +588,20 @@ class App(tk.Tk):
                 if amount>float(net)+0.00001:
                     messagebox.showerror("Return exceeds balance",f"Available net capital for this source is {money(net)}."); return
             with db() as con: con.execute("INSERT INTO capital_entries(txn_date,source_type,person_name,amount,payment_mode,remarks,entry_type) VALUES(?,?,?,?,?,?,?)",(capital_date,st,person,amount,vars["Payment Mode"].get(),vars["Remarks"].get().strip(),typ))
-            vars["Amount (₹)"].set(""); vars["Person / Source"].set(""); vars["Remarks"].set(""); self.refresh_dashboard(); self.refresh_reports_financial_cards(); messagebox.showinfo("Saved",f"{typ} recorded.")
-        actions=tk.Frame(f,bg=BG); actions.pack(anchor="w",padx=24,pady=8)
-        tk.Button(actions,text="SAVE ENTRY",command=save_capital,bg="#168A62",fg="white",relief="flat",padx=16,pady=10).pack(side="left",padx=(0,10))
+            # Refresh the Capital figure on Manage Your Transactions immediately
+            # after the database commit, alongside the other financial summaries.
+            self.update_entries_summary()
+            vars["Amount (₹)"].set(""); vars["Person / Source"].set(""); vars["Remarks"].set(""); self.refresh_dashboard(); self.refresh_reports_financial_cards(); self.refresh_recent_entries_table("capital"); messagebox.showinfo("Saved",f"{typ} recorded.")
+        capital_order=["Date","Entry Type","Source Type","Person / Source","Amount (₹)","Payment Mode","Remarks"]
+        for index, name in enumerate(capital_order):
+            widget=focus_widgets[name]
+            if index == len(capital_order)-1:
+                widget.bind("<Return>", lambda _event: (save_capital(), "break")[1])
+            else:
+                next_widget=focus_widgets[capital_order[index+1]]
+                widget.bind("<Return>", lambda _event, target=next_widget: (target.focus_set(), "break")[1])
+        actions=tk.Frame(f,bg=BG); actions.pack(anchor="w",padx=18,pady=3)
+        tk.Button(actions,text="SAVE ENTRY",command=save_capital,bg="#168A62",fg="white",relief="flat",padx=12,pady=5).pack(side="left",padx=(0,8))
         def report():
             win=tk.Toplevel(self); win.title("Capital & Investment Register"); win.geometry("1120x560")
             cols=("ID","Date","Entry","Source Type","Person / Source","Amount","Mode","Remarks")
@@ -622,20 +638,21 @@ class App(tk.Tk):
                         net=con.execute("SELECT COALESCE(SUM(CASE WHEN entry_type='Return' THEN -amount ELSE amount END),0) FROM capital_entries WHERE source_type=? AND person_name=? AND id<>?",(st,person,rid)).fetchone()[0]
                     if typ=="Return" and amt>float(net)+0.00001: messagebox.showerror("Return exceeds balance",f"Available net is {money(net)}.",parent=dlg); return
                     with db() as con: con.execute("UPDATE capital_entries SET txn_date=?,entry_type=?,source_type=?,person_name=?,amount=?,payment_mode=?,remarks=? WHERE id=?",(capital_date,typ,st,person,amt,ed["Payment Mode"].get(),ed["Remarks"].get(),rid))
-                    dlg.destroy(); reload_rows(); self.refresh_dashboard(); self.refresh_reports_financial_cards()
+                    dlg.destroy(); reload_rows(); self.update_entries_summary(); self.refresh_dashboard(); self.refresh_reports_financial_cards(); self.refresh_recent_entries_table("capital")
                 tk.Button(dlg,text="UPDATE ENTRY",command=update,bg="#168A62",fg="white").pack(pady=12)
             def delete_selected():
                 sel=tree.selection()
                 if not sel: messagebox.showwarning("Select entry","Please select an entry to delete.",parent=win); return
                 if messagebox.askyesno("Confirm delete","Delete the selected capital/return entry?",parent=win):
                     with db() as con: con.execute("DELETE FROM capital_entries WHERE id=?",(int(sel[0]),))
-                    reload_rows(); self.refresh_dashboard(); self.refresh_reports_financial_cards()
+                    reload_rows(); self.update_entries_summary(); self.refresh_dashboard(); self.refresh_reports_financial_cards(); self.refresh_recent_entries_table("capital")
             btns=tk.Frame(win); btns.pack(pady=8)
             tk.Button(btns,text="EDIT SELECTED",command=edit_selected).pack(side="left",padx=6)
             tk.Button(btns,text="DELETE SELECTED",command=delete_selected).pack(side="left",padx=6)
             reload_rows()
-        tk.Button(actions,text="VIEW / EDIT / DELETE REGISTER",command=report,bg="#3678E5",fg="white",relief="flat",padx=16,pady=10).pack(side="left")
-        tk.Label(f,text="Cash contributions increase Cash in Hand; cash returns reduce it. UPI/Bank entries are recorded but do not affect physical cash.",bg=BG,fg="#FFC857",font=("Aptos",10),wraplength=850).pack(anchor="w",padx=26,pady=8)
+        tk.Button(actions,text="VIEW / EDIT / DELETE REGISTER",command=report,bg="#3678E5",fg="white",relief="flat",padx=12,pady=5).pack(side="left")
+        tk.Label(f,text="Cash contributions increase Cash in Hand; cash returns reduce it. UPI/Bank entries are recorded but do not affect physical cash.",bg=BG,fg="#FFC857",font=("Aptos",10),wraplength=1000).pack(anchor="w",padx=20,pady=3)
+        self.add_recent_entries_table(f,"capital")
 
     def load_theme_preference(self):
         cfg=APP_DATA_DIR / "twilight_settings.json"
@@ -1126,18 +1143,73 @@ class App(tk.Tk):
                 self.kind.set("Purchase")
             self.refresh_report()
 
+    def add_recent_entries_table(self, parent, kind):
+        """Compact read-only preview of the latest five saved transactions."""
+        box=tk.LabelFrame(parent,text="  RECENT ENTRIES  ",bg=PANEL,fg="#F4F4F6",
+                          font=("Aptos",10,"bold"),bd=1,relief="groove")
+        box.pack(fill="x",expand=False,padx=18,pady=(1,4))
+        columns={
+            "sales":("Date","Customer","Bill No.","Amount","Paid"),
+            "purchases":("Date","Supplier","Bill No.","Items","Amount","Paid"),
+            "expenses":("Date","Category","Notes","Amount"),
+            "capital":("Date","Entry","Source","Person / Source","Amount","Mode")
+        }[kind]
+        tree=ttk.Treeview(box,columns=columns,show="headings",height=4,selectmode="none")
+        widths={"Date":78,"Customer":125,"Supplier":125,"Bill No.":78,"Items":105,
+                "Category":105,"Notes":145,"Entry":72,"Source":92,
+                "Person / Source":112,"Amount":82,"Paid":72,"Mode":65}
+        for col in columns:
+            tree.heading(col,text=col)
+            tree.column(col,width=widths.get(col,100),minwidth=55,anchor=("e" if col in ("Amount","Paid") else "w"),stretch=True)
+        tree.pack(fill="x",expand=False,padx=4,pady=2)
+        self.recent_entry_trees=getattr(self,"recent_entry_trees",{})
+        self.recent_entry_trees[kind]=tree
+        self.refresh_recent_entries_table(kind)
+        return box
+
+    def refresh_recent_entries_table(self, kind):
+        tree=getattr(self,"recent_entry_trees",{}).get(kind)
+        if tree is None or not tree.winfo_exists():
+            return
+        queries={
+            "sales":("SELECT txn_date,customer,bill_no,amount,paid FROM sales ORDER BY id DESC LIMIT 5",),
+            "purchases":("SELECT txn_date,supplier,bill_no,notes,amount,paid FROM purchases ORDER BY id DESC LIMIT 5",),
+            "expenses":("SELECT txn_date,category,notes,amount FROM expenses ORDER BY id DESC LIMIT 5",),
+            "capital":("SELECT txn_date,entry_type,source_type,person_name,amount,payment_mode FROM capital_entries ORDER BY id DESC LIMIT 5",)
+        }
+        with db() as con:
+            rows=con.execute(queries[kind][0]).fetchall()
+        tree.delete(*tree.get_children())
+        for row in rows:
+            vals=list(row)
+            # Display dates consistently without changing stored ISO dates.
+            try: vals[0]=datetime.strptime(str(vals[0]),"%Y-%m-%d").strftime("%d/%m/%Y")
+            except Exception: pass
+            if kind=="sales": vals[3]=money(vals[3]); vals[4]=money(vals[4])
+            elif kind=="purchases": vals[4]=money(vals[4]); vals[5]=money(vals[5])
+            elif kind=="expenses": vals[3]=money(vals[3])
+            else: vals[4]=money(vals[4])
+            tree.insert("","end",values=vals)
+
+    def refresh_all_recent_entry_tables(self):
+        for kind in ("sales","purchases","expenses","capital"):
+            try: self.refresh_recent_entries_table(kind)
+            except Exception: pass
+
     def build_entry_tab(self,title,table):
         f=self.entry_tab_frames[title]
         self.add_entry_back_button(f)
         dark = getattr(self, "theme_mode", "Dark") == "Dark"
-        tk.Label(f,text=title,bg=BG,fg=("#F0F0F2" if dark else "#202124"),font=("Aptos",25,"bold")).pack(anchor="w",padx=24,pady=(20,8))
+        tk.Label(f,text=title,bg=BG,fg=("#F0F0F2" if dark else "#202124"),font=("Aptos",20,"bold")).pack(anchor="w",padx=18,pady=(7,3))
         panel=tk.LabelFrame(f,text="  ENTRY DETAILS  ",bg=PANEL,fg="#B5B5BE",
                             font=("Aptos",11,"bold"),bd=2,relief="groove",
                             highlightbackground=GREEN3,labelanchor="nw")
-        panel.pack(fill="x",padx=24,pady=10)
-        fields=tk.Frame(panel,bg=PANEL); fields.pack(fill="x",padx=14,pady=14)
+        panel.pack(fill="x",padx=18,pady=4)
+        fields=tk.Frame(panel,bg=PANEL); fields.pack(fill="x",padx=9,pady=5)
         party_label="Customer" if table=="sales" else "Supplier"
         vars={}
+        entry_widgets={}
+        focus_widgets={}
         detail_label="Items" if table=="purchases" else "Notes / Details"
         if table=="purchases":
             specs=[("Date (DD/MM/YYYY)",date.today().strftime("%d/%m/%Y")),("Supplier","Select a supplier"),
@@ -1148,29 +1220,30 @@ class App(tk.Tk):
                    ("Bill / Invoice No.",""),("Amount (₹)",""),("Paid Amount (₹)",""),
                    ("Notes / Details","")]
         for i,(label,default) in enumerate(specs):
-            # Sales layout: Date | Customer; Amount | Paid Amount; Invoice | Notes.
-            # Purchase layout remains in its existing two-column sequence.
+            # Sales layout follows the requested entry order: Date/Customer,
+            # Invoice/Notes, then Amount/Paid Amount.
             if table=="sales":
                 sales_positions={"Date (DD/MM/YYYY)":(0,0),"Customer":(0,1),
-                                "Amount (₹)":(1,0),"Paid Amount (₹)":(1,1),
-                                "Bill / Invoice No.":(2,0),"Notes / Details":(2,1)}
+                                "Bill / Invoice No.":(1,0),"Notes / Details":(1,1),
+                                "Amount (₹)":(2,0),"Paid Amount (₹)":(2,1)}
                 row,col=sales_positions[label]
             else:
                 row=i//2; col=i%2
             cell=tk.Frame(fields,bg=PANEL)
-            cell.grid(row=row,column=col,sticky="ew",padx=12,pady=10)
+            cell.grid(row=row,column=col,sticky="ew",padx=7,pady=4)
             tk.Label(cell,text=label,bg=PANEL,fg=("#F4F4F6" if dark else "#202124"),
-                     font=("Aptos",11,"bold")).pack(anchor="w",pady=(0,5))
+                     font=("Aptos",10,"bold")).pack(anchor="w",pady=(0,2))
             v=tk.StringVar(value=default); vars[label]=v
             if label == party_label:
                 cb=ttk.Combobox(cell,textvariable=v,state="readonly",font=("Aptos",11),height=12)
-                cb.pack(fill="x",ipady=5)
+                cb.pack(fill="x",ipady=1)
+                focus_widgets[label]=cb
                 self.party_widgets=getattr(self,"party_widgets",[])
                 self.party_widgets.append((cb,"customers" if table=="sales" else "suppliers"))
                 self.refresh_party_dropdowns()
                 balance_lbl=tk.Label(cell,text="Outstanding balance: ₹0.00",bg=PANEL,fg=("#FFC857" if dark else "#202124"),
-                                    font=("Aptos",9,"bold"))
-                balance_lbl.pack(anchor="w",pady=(4,0))
+                                    font=("Aptos",8,"bold"))
+                balance_lbl.pack(anchor="w",pady=(1,0))
                 def update_party_balance(_event=None, party_var=v, label=balance_lbl, dbtable=table):
                     party_name=party_var.get().strip()
                     if not party_name or party_name.startswith("Select "):
@@ -1190,7 +1263,8 @@ class App(tk.Tk):
                     self.purchase_supplier_var=v
             elif table=="purchases" and label=="Items":
                 itemcb=ttk.Combobox(cell,textvariable=v,state="readonly",font=("Aptos",11),height=12)
-                itemcb.pack(fill="x",ipady=5)
+                itemcb.pack(fill="x",ipady=1)
+                focus_widgets[label]=itemcb
                 self.purchase_item_combo=itemcb
                 self.refresh_purchase_items()
             else:
@@ -1198,11 +1272,19 @@ class App(tk.Tk):
                              insertbackground="#FFFFFF",relief="solid",bd=1,
                              highlightthickness=1,highlightbackground="#45454D",
                              highlightcolor="#F05A45")
-                ent.pack(fill="x",ipady=7)
+                ent.pack(fill="x",ipady=2)
+                entry_widgets[label]=ent
+                focus_widgets[label]=ent
             fields.columnconfigure(col,weight=1,uniform="entrycols")
         def save():
             dt=vars["Date (DD/MM/YYYY)"].get().strip()
             party=vars[party_label].get().strip()
+            # Validate the required party FIRST, before parsing the date or
+            # amounts, so the user gets the precise prompt requested.
+            if not party or party.lower() in ("select a customer", "select a supplier"):
+                prompt = "Select customer first" if table == "sales" else "Select supplier first"
+                messagebox.showerror("Selection Required", prompt)
+                return
             try:
                 dt=parse_date_flexible(dt).isoformat()
                 amt_text=vars["Total Amount (₹)" if table=="purchases" else "Amount (₹)"].get().strip()
@@ -1213,7 +1295,7 @@ class App(tk.Tk):
                 # Payment-only entry: amount=0 and paid>0 settles an existing
                 # outstanding balance without creating a new bill.
                 payment_only=(amt==0 and paid>0)
-                if not party or party.lower().startswith("select a ") or amt<0 or paid<0: raise ValueError
+                if amt<0 or paid<0: raise ValueError
                 if payment_only:
                     partycol="customer" if table=="sales" else "supplier"
                     with db() as con:
@@ -1247,12 +1329,42 @@ class App(tk.Tk):
             # Every freshly cleared Sales/Purchase form starts with today's date.
             vars["Date (DD/MM/YYYY)"].set(date.today().strftime("%d/%m/%Y"))
             self.refresh_all_views()
-        tk.Button(f,text="  SAVE ENTRY  ",command=save,bg=GREEN2,fg="white",
+        # Enter-key data-entry flow for the complete Sales/Purchase form.
+        # Optional detail fields are included before Amount so Paid Amount
+        # remains the final field and Enter there performs Save.
+        if table == "sales":
+            enter_order = ["Date (DD/MM/YYYY)", "Customer", "Bill / Invoice No.",
+                           "Notes / Details", "Amount (₹)", "Paid Amount (₹)"]
+        else:
+            enter_order = ["Date (DD/MM/YYYY)", "Supplier", "Bill / Invoice No.",
+                           "Items", "Total Amount (₹)", "Paid Amount (₹)"]
+        enter_order = [name for name in enter_order if name in focus_widgets]
+        for index, name in enumerate(enter_order):
+            widget = focus_widgets[name]
+            if table == "sales" and name == "Customer":
+                def customer_enter(_event):
+                    selected = vars["Customer"].get().strip()
+                    if not selected or selected.lower() == "select a customer":
+                        messagebox.showerror("Selection Required", "Select a customer")
+                        focus_widgets["Customer"].focus_set()
+                        return "break"
+                    focus_widgets["Bill / Invoice No."].focus_set()
+                    return "break"
+                widget.bind("<Return>", customer_enter)
+            elif index == len(enter_order) - 1:
+                widget.bind("<Return>", lambda _event: (save(), "break")[1])
+            else:
+                next_widget = focus_widgets[enter_order[index + 1]]
+                widget.bind("<Return>", lambda _event, target=next_widget:
+                            (target.focus_set(), "break")[1])
+        save_button=tk.Button(f,text="  SAVE ENTRY  ",command=save,bg=GREEN2,fg="white",
                   activebackground=GREEN3,activeforeground="#052E24",
                   font=("Aptos",11, "bold"),relief="raised",bd=2,
-                  padx=24,pady=13).pack(anchor="w",padx=38,pady=12)
+                  padx=24,pady=13)
+        save_button.pack(anchor="w",padx=38,pady= (3,8) if table == "sales" else 12)
         tk.Label(f,text="Balance / advance payment: select party, set Amount/Total to 0, enter payment in Paid Amount, then Save Entry. Overpayment is carried forward automatically as Customer Advance / Supplier Advance and offsets future bills.",
-                 bg=BG,fg=("#FFC857" if dark else "#202124"),font=("Aptos",10)).pack(anchor="w",padx=38,pady=(0,10))
+                 bg=BG,fg=("#FFC857" if dark else "#202124"),font=("Aptos",8)).pack(anchor="w",padx=22,pady=(0,3))
+        self.add_recent_entries_table(f,table)
 
     def refresh_purchase_items(self):
         if not hasattr(self,"purchase_item_combo") or not hasattr(self,"purchase_supplier_var"): return
@@ -1265,9 +1377,9 @@ class App(tk.Tk):
     def build_expenses(self):
         f=self.entry_tab_frames["Expenses"]
         self.add_entry_back_button(f)
-        tk.Label(f,text="EXPENSES",bg=BG,fg="#FFFFFF",font=("Aptos",22,"bold")).pack(anchor="w",padx=22,pady=(18,4))
+        tk.Label(f,text="EXPENSES",bg=BG,fg="#FFFFFF",font=("Aptos",19,"bold")).pack(anchor="w",padx=18,pady=(6,2))
         category_box=tk.Frame(f,bg=BG)
-        category_box.pack(anchor="w",padx=22,pady=(0,8))
+        category_box.pack(anchor="w",padx=18,pady=(0,3))
         tk.Button(category_box,text="＋ Add Category",command=self.add_expense_category,bg="#28A745",fg="white",
                   activebackground="#218838",activeforeground="white",relief="flat",
                   font=("Aptos",10,"bold"),width=16,height=1).pack(side="left",padx=(0,6))
@@ -1275,30 +1387,47 @@ class App(tk.Tk):
                   activebackground="#D9A91E",relief="flat",font=("Aptos",10,"bold"),width=16,height=1).pack(side="left",padx=6)
         tk.Button(category_box,text="✕ Delete Category",command=self.delete_expense_category,bg="#D94B4B",fg="white",
                   activebackground="#B93636",relief="flat",font=("Aptos",10,"bold"),width=16,height=1).pack(side="left",padx=6)
-        fields=tk.Frame(f,bg=BG); fields.pack(anchor="nw",padx=22,pady=22)
+        fields=tk.Frame(f,bg=BG); fields.pack(anchor="nw",padx=18,pady=5)
         labels=["Date (DD/MM/YYYY)","Category","Amount","Notes"]
         defaults=[date.today().isoformat(),"","", ""]
-        vs=[]
+        vs=[]; focus_widgets={}
         for i,(lab,default) in enumerate(zip(labels,defaults)):
-            tk.Label(fields,text=lab,bg=BG,fg="#F0F0F2",font=("Aptos",11,"bold")).grid(row=0,column=i,padx=6,sticky="w")
+            tk.Label(fields,text=lab,bg=BG,fg="#F0F0F2",font=("Aptos",9,"bold")).grid(row=0,column=i,padx=4,pady=1,sticky="w")
             v=tk.StringVar(value=default); vs.append(v)
             if lab=="Category":
                 with db() as con:
                     self.expense_categories=[r[0] for r in con.execute("SELECT name FROM expense_categories ORDER BY name")]
                 v.set(self.expense_categories[0] if self.expense_categories else "")
-                catbox=ttk.Combobox(fields,textvariable=v,values=self.expense_categories,state="readonly",width=23,font=("Aptos",11))
-                catbox.grid(row=1,column=i,padx=6,pady=5,ipady=4)
+                catbox=ttk.Combobox(fields,textvariable=v,values=self.expense_categories,state="readonly",width=23,font=("Aptos",9))
+                catbox.grid(row=1,column=i,padx=4,pady=2,ipady=1)
                 self.expense_category_box=catbox
+                focus_widgets[lab]=catbox
             else:
-                tk.Entry(fields,textvariable=v,width=25,bg="#101014",fg="#FFFFFF",insertbackground="#FFFFFF",relief="solid",bd=1,font=("Aptos",11)).grid(row=1,column=i,padx=6,pady=5,ipady=4)
+                ent=tk.Entry(fields,textvariable=v,width=25,bg="#101014",fg="#FFFFFF",insertbackground="#FFFFFF",relief="solid",bd=1,font=("Aptos",9))
+                ent.grid(row=1,column=i,padx=4,pady=2,ipady=1)
+                focus_widgets[lab]=ent
         def save():
             try: date.fromisoformat(vs[0].get()); amount=float(vs[2].get()); assert amount>0 and vs[1].get().strip()
             except: messagebox.showerror("Invalid","Enter valid date, category and positive amount."); return
             with db() as con: con.execute("INSERT INTO expenses(txn_date,category,amount,notes) VALUES(?,?,?,?)",(vs[0].get(),vs[1].get(),amount,vs[3].get()))
             # Immediately recalculate dashboard and Reports financial cards after expense is committed.
             self.refresh_dashboard()
+            self.refresh_recent_entries_table("expenses")
             messagebox.showinfo("Saved","Expense saved.")
-        tk.Button(f,text="Save Expense",command=save,bg="#F2C230",fg="#171719",relief="flat",font=("Aptos",11,"bold"),padx=20,pady=10).pack(anchor="w",padx=28)
+            vs[2].set(""); vs[3].set("")
+            vs[0].set(date.today().isoformat())
+            if self.expense_categories:
+                vs[1].set(self.expense_categories[0])
+        expense_order=["Date (DD/MM/YYYY)","Category","Amount","Notes"]
+        for index, name in enumerate(expense_order):
+            widget=focus_widgets[name]
+            if index == len(expense_order)-1:
+                widget.bind("<Return>", lambda _event: (save(), "break")[1])
+            else:
+                next_widget=focus_widgets[expense_order[index+1]]
+                widget.bind("<Return>", lambda _event, target=next_widget: (target.focus_set(), "break")[1])
+        tk.Button(f,text="Save Expense",command=save,bg="#F2C230",fg="#171719",relief="flat",font=("Aptos",11,"bold"),padx=14,pady=5).pack(anchor="w",padx=22)
+        self.add_recent_entries_table(f,"expenses")
 
 
 
@@ -1841,6 +1970,9 @@ class App(tk.Tk):
             self.party_filter.set("All")
 
     def refresh_all_views(self):
+        self.refresh_all_recent_entry_tables()
+        try: self.update_entries_summary()
+        except Exception: pass
         self.refresh_party_dropdowns()
         self.refresh_purchase_items()
         self.refresh_report_party_dropdown()
