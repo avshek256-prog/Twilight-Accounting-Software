@@ -2,17 +2,17 @@
 
 # 🌙 Twilight Accounting Software
 
-### Simple • Organized • Reliable
+**Simple • Organized • Reliable**
 
-A Windows desktop accounting application for small-business bookkeeping.
+A Windows desktop application for small-business accounting and bookkeeping.
 
-[![Version](https://img.shields.io/badge/version-1.2-2E8B57?style=for-the-badge)](../../releases)
-[![Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows)](../../releases)
-[![Python](https://img.shields.io/badge/built%20with-Python%20%7C%20Tkinter-3776AB?style=for-the-badge&logo=python)](https://www.python.org/)
+![Version](https://img.shields.io/badge/version-1.2-2E8B57?style=for-the-badge)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows)
+![Python](https://img.shields.io/badge/Python-Tkinter-3776AB?style=for-the-badge&logo=python)
 
 **Created by Abhishek Mishra**
 
-[⬇️ Download Latest Release](../../releases/latest) · [📦 All Releases](../../releases)
+[⬇️ Latest Release](../../releases/latest) · [📦 All Releases](../../releases)
 
 </div>
 
@@ -20,21 +20,23 @@ A Windows desktop accounting application for small-business bookkeeping.
 
 ## 🆕 What's New in v1.2
 
-- **Simplified entries:** Removed Payment Mode fields from Sales, Purchase, Expenses and Capital entries.
-- **Improved reports:** Corrected Customer/Supplier labels in Debit and Credit reports and fixed the ledger hint display.
-- **UI fixes:** Improved detail-window sizing and positioning, and fixed Back to Entries button text visibility in Light Theme.
-- **Updated release:** Version references and Windows build package updated to v1.2.
+- **UI improvements:** Customers and Suppliers are now accessible directly from the entry pages.
+- **Improved reports:** Correct Customer/Supplier labels in Debit and Credit reports, with clearer ledger instructions.
+- **Window improvements:** Better sizing and positioning for detail windows.
+- **Theme fix:** Improved Back to Entries button text visibility in Light Theme.
+- Updated application version and Windows EXE build package to v1.2.
 
-## ✨ Features
+## ✨ Main Features
 
 - Sales, Purchase, Expense and Capital Investment entries
 - Customer and Supplier management
-- Date-wise, Customer-wise, Debit and Credit reports
-- Cash-in-hand reporting and sales analytics
+- Customer-wise and date-wise reports
+- Debit, Credit and Cash-in-Hand reports
+- Sales analytics and charts
 - Dark and Light themes
 - SQLite database with Backup and Restore
 
-**Scope:** Accounting and bookkeeping only. No GST/tax filing, receipt-generation or inventory stock-maintenance module.
+**Scope:** Bookkeeping only. No GST/tax filing, receipt-generation or inventory stock-maintenance features.
 
 ## 🖼️ Screenshots
 
@@ -64,19 +66,19 @@ A Windows desktop accounting application for small-business bookkeeping.
 
 ## 📥 Download & Upgrade
 
-1. Download the latest portable ZIP from [GitHub Releases](../../releases/latest).
-2. Extract it into a new folder and launch the application.
-3. Before upgrading, create a database backup and verify your records in the new version.
+1. Download the latest portable ZIP from [Releases](../../releases/latest).
+2. Extract it into a folder and run the application.
+3. Before upgrading, back up your database. Keep the old copy until the new version is verified.
 
-**Supported:** Windows 10 and Windows 11.
+**Supported OS:** Windows 10 and Windows 11.
 
-## 🗃️ Data & Backup
+## 🗃️ Database & Backup
 
-The SQLite database is stored under `%LOCALAPPDATA%\TwilightAccounting`. Back up your records regularly. Never publish your database file because it may contain confidential business information.
+The local SQLite database is stored in `%LOCALAPPDATA%\TwilightAccounting`. Back up regularly. Do not upload your database; it may contain private business and customer records.
 
 ## 📜 License
 
-See [`LICENSE`](../../blob/main/LICENSE) for license and usage terms.
+See [LICENSE](../../blob/main/LICENSE) for license and usage terms.
 
 <div align="center">
 
