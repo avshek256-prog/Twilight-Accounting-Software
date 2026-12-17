@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🌙 Twilight Accounting Software
+# Twilight Accounting Software
 
 **Simple • Organized • Reliable**
 
@@ -42,27 +42,33 @@ A Windows desktop application for small-business accounting and bookkeeping.
 
 ### Dark Theme
 
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Dark_Dashboard.png" alt="Dashboard - Dark Theme" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Dark_Entries.png" alt="Entries - Dark Theme" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Dark_Reports.png" alt="Reports - Dark Theme" width="100%">
-</p>
+<table>
+  <tr>
+    <td align="center"><b>Dashboard</b></td>
+    <td align="center"><b>Entries</b></td>
+    <td align="center"><b>Reports</b></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Dark_Dashboard.png" alt="Dark Theme Dashboard" width="280"></td>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Dark_Entries.png" alt="Dark Theme Entries" width="280"></td>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Dark_Reports.png" alt="Dark Theme Reports" width="280"></td>
+  </tr>
+</table>
 
 ### Light Theme
 
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Light_Dashboard.png" alt="Dashboard - Light Theme" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Light_Entries.png" alt="Entries - Light Theme" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/TAS_v1.2_Light_Reports.png" alt="Reports - Light Theme" width="100%">
-</p>
+<table>
+  <tr>
+    <td align="center"><b>Dashboard</b></td>
+    <td align="center"><b>Entries</b></td>
+    <td align="center"><b>Reports</b></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Light_Dashboard.png" alt="Light Theme Dashboard" width="280"></td>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Light_Entries.png" alt="Light Theme Entries" width="280"></td>
+    <td width="33%"><img src="screenshots/TAS_v1.2_Light_Reports.png" alt="Light Theme Reports" width="280"></td>
+  </tr>
+</table>
 
 ## 📥 Download & Upgrade
 
